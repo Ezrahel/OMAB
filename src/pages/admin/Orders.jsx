@@ -63,7 +63,7 @@ const Orders = () => {
                     <h2 className="text-xl font-bold text-gray-800">Order Management</h2>
                     <p className="text-gray-500 text-sm">Monitor all transaction activities</p>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full md:w-auto">
                     <div className="relative group">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
                         <input

@@ -48,7 +48,7 @@ const Home = () => {
                         <span className="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
                         #1 Online Pharmacy in Nigeria
                     </div>
-                    <h1 className="text-5xl md:text-7xl font-bold text-gray-900 leading-tight">
+                    <h1 className="text-4xl sm:text-5xl md:text-7xl font-bold text-gray-900 leading-[1.1] sm:leading-tight">
                         Your Health, <br />
                         <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-500 to-cyan-400">
                             Delivered.
@@ -146,7 +146,7 @@ const Home = () => {
                     <Link to="/customer/browse" className="text-primary font-semibold hover:underline">View All &rarr;</Link>
                 </div>
 
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6">
                     {[
                         { name: 'Pain Relief', count: '120+ Products', color: 'from-red-50 to-red-100/50 hover:border-red-300', iconColor: 'text-red-500' },
                         { name: 'Antibiotics', count: '80+ Products', color: 'from-blue-50 to-blue-100/50 hover:border-blue-300', iconColor: 'text-blue-500' },

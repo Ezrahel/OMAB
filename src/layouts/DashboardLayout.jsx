@@ -104,7 +104,7 @@ const DashboardLayout = ({ userType = 'customer' }) => {
             </aside>
 
             {/* Main Content */}
-            <main className="flex-1 glass-panel p-4 sm:p-8 overflow-y-auto lg:h-[calc(100vh-32px)]">
+            <main className="flex-1 glass-panel p-3 sm:p-8 overflow-y-auto lg:h-[calc(100vh-32px)]">
                 <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
                     <div className="flex items-center gap-3">
                         {/* Mobile Menu Button */}

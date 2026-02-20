@@ -65,8 +65,8 @@ const CustomerOrders = () => {
         <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
                 <div>
-                    <h2 className="text-3xl font-black text-gray-900 tracking-tight">My Orders</h2>
-                    <p className="text-gray-500 mt-1 font-medium">Track and manage your medication history</p>
+                    <h2 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">My Orders</h2>
+                    <p className="text-gray-500 mt-1 font-medium text-sm sm:text-base">Track and manage your medication history</p>
                 </div>
 
                 <div className="relative group max-w-md w-full sm:w-72">
@@ -107,8 +107,8 @@ const CustomerOrders = () => {
                                         <Package className="text-primary" size={28} />
                                     </div>
                                     <div>
-                                        <div className="flex items-center gap-3">
-                                            <span className="font-black text-gray-900 text-lg tracking-tight uppercase">#{order.id.slice(0, 8)}</span>
+                                        <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+                                            <span className="font-black text-gray-900 text-base sm:text-lg tracking-tight uppercase">#{order.id.slice(0, 8)}</span>
                                             <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border flex items-center gap-1.5 ${getStatusStyles(order.status)}`}>
                                                 {getStatusIcon(order.status)}
                                                 {order.status}
@@ -120,7 +120,7 @@ const CustomerOrders = () => {
                                     </div>
                                 </div>
 
-                                <div className="flex items-center gap-12 w-full sm:w-auto">
+                                <div className="flex items-center gap-4 sm:gap-6 lg:gap-12 w-full sm:w-auto flex-wrap">
                                     <div className="text-right">
                                         <p className="text-xs text-gray-400 font-bold uppercase tracking-widest mb-1">Pharmacy</p>
                                         <p className="font-bold text-gray-800">{order.pharmacies?.name || 'Local Pharmacy'}</p>

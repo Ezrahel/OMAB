@@ -1,5 +1,5 @@
 import { Outlet, Link, useNavigate } from 'react-router-dom';
-import { User, Menu, X, LogOut } from 'lucide-react';
+import { User, Menu, X, LogOut, ArrowRight } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
@@ -91,11 +91,28 @@ const MainLayout = () => {
                         {isMenuOpen && (
                             <div className="absolute top-full left-0 right-0 mt-4 p-4 md:hidden">
                                 <div className="glass-card p-6 flex flex-col gap-4 animate-in slide-in-from-top-4 fade-in duration-200">
-                                    <Link onClick={() => setIsMenuOpen(false)} to="/" className="text-base font-medium text-gray-700 hover:text-primary py-2 border-b border-gray-100">Home</Link>
-                                    <Link onClick={() => setIsMenuOpen(false)} to="/services" className="text-base font-medium text-gray-700 hover:text-primary py-2 border-b border-gray-100">Services</Link>
-                                    <Link onClick={() => setIsMenuOpen(false)} to="/about" className="text-base font-medium text-gray-700 hover:text-primary py-2 border-b border-gray-100">About Us</Link>
-                                    <Link onClick={() => setIsMenuOpen(false)} to="/register/pharmacy" className="text-base font-medium text-gray-700 hover:text-primary py-2 border-b border-gray-100">Partner with Us</Link>
-                                    <Link onClick={() => setIsMenuOpen(false)} to="/contact" className="text-base font-medium text-gray-700 hover:text-primary py-2 border-b border-gray-100">Contact</Link>
+                                    <div className="flex flex-col gap-2 max-h-[60vh] overflow-y-auto pr-2 custom-scrollbar">
+                                        <Link onClick={() => setIsMenuOpen(false)} to="/" className="text-base font-medium text-gray-700 hover:text-primary py-2.5 border-b border-gray-100 flex items-center justify-between">
+                                            Home
+                                            <ArrowRight size={16} className="text-gray-300" />
+                                        </Link>
+                                        <Link onClick={() => setIsMenuOpen(false)} to="/services" className="text-base font-medium text-gray-700 hover:text-primary py-2.5 border-b border-gray-100 flex items-center justify-between">
+                                            Services
+                                            <ArrowRight size={16} className="text-gray-300" />
+                                        </Link>
+                                        <Link onClick={() => setIsMenuOpen(false)} to="/about" className="text-base font-medium text-gray-700 hover:text-primary py-2.5 border-b border-gray-100 flex items-center justify-between">
+                                            About Us
+                                            <ArrowRight size={16} className="text-gray-300" />
+                                        </Link>
+                                        <Link onClick={() => setIsMenuOpen(false)} to="/register/pharmacy" className="text-base font-medium text-gray-700 hover:text-primary py-2.5 border-b border-gray-100 flex items-center justify-between">
+                                            Partner with Us
+                                            <ArrowRight size={16} className="text-gray-300" />
+                                        </Link>
+                                        <Link onClick={() => setIsMenuOpen(false)} to="/contact" className="text-base font-medium text-gray-700 hover:text-primary py-2.5 border-b border-gray-100 flex items-center justify-between">
+                                            Contact
+                                            <ArrowRight size={16} className="text-gray-300" />
+                                        </Link>
+                                    </div>
 
                                     <div className="flex flex-col gap-3 mt-2">
                                         {loading ? (

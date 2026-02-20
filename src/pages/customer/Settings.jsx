@@ -64,10 +64,10 @@ const Settings = () => {
 
     return (
         <div className="max-w-4xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                    <h2 className="text-3xl font-black text-gray-900 tracking-tight">Account Settings</h2>
-                    <p className="text-gray-500 mt-1 font-medium">Manage your profile and account preferences</p>
+                    <h2 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">Account Settings</h2>
+                    <p className="text-gray-500 mt-1 font-medium text-sm sm:text-base">Manage your profile and account preferences</p>
                 </div>
                 {success && (
                     <div className="flex items-center gap-2 px-4 py-2 bg-green-50 text-green-600 rounded-2xl border border-green-100 animate-in zoom-in duration-300">
@@ -200,7 +200,7 @@ const Settings = () => {
                                 <div className="relative z-10">
                                     <p className="text-sm text-gray-600 font-medium mb-4">Share your referral code with friends and family to earn rewards on their first purchase.</p>
                                     <div className="flex items-center gap-3">
-                                        <div className="flex-1 bg-white border border-gray-100 rounded-xl px-4 py-3 font-mono font-black text-primary text-xl tracking-widest flex items-center justify-center shadow-sm">
+                                        <div className="flex-1 bg-white border border-gray-100 rounded-xl px-3 sm:px-4 py-3 font-mono font-black text-primary text-base sm:text-xl tracking-widest flex items-center justify-center shadow-sm break-all">
                                             {profile?.referral_code || 'GNRATING...'}
                                         </div>
                                         <button

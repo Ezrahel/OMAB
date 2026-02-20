@@ -106,7 +106,7 @@ const BrowseProducts = () => {
                         />
                     </div>
 
-                    <div className="flex gap-2 overflow-x-auto w-full md:w-auto pb-2 custom-scrollbar">
+                    <div className="flex gap-2 overflow-x-auto w-full md:w-auto pb-2 custom-scrollbar no-scrollbar">
                         {categories.map(cat => (
                             <button
                                 key={cat}
@@ -182,13 +182,14 @@ const BrowseProducts = () => {
                                     )}
                                 </div>
 
-                                <div className="flex items-center justify-between mt-4">
-                                    <div>
+                                <div className="flex flex-row sm:flex-col items-center sm:items-stretch justify-between mt-4 gap-3">
+                                    <div className="flex-1">
                                         <span className="text-[10px] text-gray-400 block -mb-1 font-medium italic">Price</span>
                                         <span className="font-black text-lg text-gray-800">₦{parseFloat(item.price).toLocaleString()}</span>
                                     </div>
-                                    <button className="w-11 h-11 rounded-2xl bg-primary text-white flex items-center justify-center hover:shadow-lg hover:shadow-blue-500/40 transition-all hover:-translate-y-1">
+                                    <button className="w-full sm:w-11 h-11 rounded-2xl bg-primary text-white flex items-center justify-center hover:shadow-lg hover:shadow-blue-500/40 transition-all hover:-translate-y-1 gap-2 sm:gap-0">
                                         <ShoppingCart size={18} />
+                                        <span className="sm:hidden font-bold">Add to Cart</span>
                                     </button>
                                 </div>
                             </div>

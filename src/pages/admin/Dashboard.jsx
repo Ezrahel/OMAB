@@ -139,7 +139,7 @@ const AdminDashboard = () => {
     return (
         <div className="space-y-6">
             {/* Stats Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
                 <StatCard
                     title="Total Revenue"
                     value={`₦${stats.revenue.toLocaleString()}`}
@@ -175,7 +175,7 @@ const AdminDashboard = () => {
             </div>
 
             {/* Charts Section */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
                 {/* Revenue Chart */}
                 <div className="glass-card p-6 lg:col-span-2">
                     <div className="flex justify-between items-center mb-6">

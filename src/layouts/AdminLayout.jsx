@@ -11,7 +11,8 @@ import {
     Bell,
     Search,
     Menu,
-    X
+    X,
+    ArrowRight
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
@@ -166,7 +167,7 @@ const AdminLayout = () => {
                 </header>
 
                 {/* Page Content */}
-                <div className="flex-1 glass-panel p-4 sm:p-8 overflow-y-auto relative">
+                <div className="flex-1 glass-panel p-3 sm:p-8 overflow-y-auto relative">
                     <Outlet />
                 </div>
             </main>
