@@ -158,6 +158,29 @@ export const AuthProvider = ({ children }) => {
         return authData;
     };
 
+    const createAdminAccount = async (email, password, fullName, role = 'admin') => {
+        // We use a secondary client to avoid logging out the current admin
+        const tempSupabase = createClient(
+            import.meta.env.VITE_SUPABASE_URL,
+            import.meta.env.VITE_SUPABASE_ANON_KEY,
+            { auth: { persistSession: false } }
+        );
+
+        const { data: authData, error: authError } = await tempSupabase.auth.signUp({
+            email,
+            password,
+            options: { data: { role, full_name: fullName } }
+        });
+
+        if (authError) throw authError;
+
+        // Auto-confirm email via RPC
+        const { error: rpcError } = await supabase.rpc('confirm_user_email', { user_email: email });
+        if (rpcError) console.error("Email auto-confirmation failed:", rpcError);
+
+        return authData;
+    };
+
     const signOut = async () => {
         await supabase.auth.signOut();
         setUser(null);
@@ -270,6 +293,7 @@ export const AuthProvider = ({ children }) => {
         uploadAvatar,
         uploadPrescriptions,
         fetchPrescriptions,
+        createAdminAccount,
         refreshProfile: () => user && fetchProfile(user.id)
     };
 
