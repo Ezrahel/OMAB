@@ -1,16 +1,31 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { User, Mail, Lock, ArrowRight, Loader2 } from 'lucide-react';
-import { useState } from 'react';
-import { supabase } from '../../lib/supabase';
+import { useState, useEffect } from 'react';
+import { useAuth } from '../../context/AuthContext';
 
 const CustomerRegister = () => {
     const navigate = useNavigate();
+    const { signUpCustomer, user, profile } = useAuth();
     const [loading, setLoading] = useState(false);
+    const [error, setError] = useState(null);
     const [formData, setFormData] = useState({
         fullName: '',
         email: '',
         password: '',
     });
+
+    // Redirect if already logged in
+    useEffect(() => {
+        if (user && profile) {
+            if (profile.role === 'admin') {
+                navigate('/admin', { replace: true });
+            } else if (profile.role === 'pharmacy') {
+                navigate('/pharmacy', { replace: true });
+            } else {
+                navigate('/customer', { replace: true });
+            }
+        }
+    }, [user, profile, navigate]);
 
     const handleChange = (e) => {
         setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -19,47 +34,13 @@ const CustomerRegister = () => {
     const handleSignup = async (e) => {
         e.preventDefault();
         setLoading(true);
+        setError(null);
 
         try {
-            // 1. Sign up user
-            const { data: authData, error: authError } = await supabase.auth.signUp({
-                email: formData.email,
-                password: formData.password,
-                options: {
-                    data: {
-                        full_name: formData.fullName,
-                    },
-                },
-            });
-
-            if (authError) throw authError;
-
-            // 2. Create Profile (Optional, triggers usually handle this, but we'll do manual insert if triggers aren't set up)
-            if (authData.user) {
-                const { error: profileError } = await supabase
-                    .from('profiles')
-                    .insert([
-                        {
-                            id: authData.user.id,
-                            full_name: formData.fullName,
-                            username: formData.email.split('@')[0], // Simple username generation
-                        }
-                    ]);
-
-                // If profile insertion fails (e.g. duplicate username), we might want to handle it, 
-                // but for now let's assume it works or is handled by RLS/constraints gracefully.
-                if (profileError) {
-                    console.error('Error creating profile:', profileError);
-                    // Continue anyway as Auth is successful
-                }
-
-                alert('Registration successful! Please login.');
-                navigate('/login');
-            }
-
-        } catch (error) {
-            console.error('Signup error:', error);
-            alert(error.message || 'Failed to sign up');
+            await signUpCustomer(formData.email, formData.password, formData.fullName);
+            navigate('/login');
+        } catch (err) {
+            setError(err.message || 'Failed to sign up');
         } finally {
             setLoading(false);
         }
@@ -88,6 +69,12 @@ const CustomerRegister = () => {
                         <h1 className="text-3xl font-bold text-primary mb-2">Create Account</h1>
                         <p className="text-gray-500">Join OMAB to order medicines instantly.</p>
                     </div>
+
+                    {error && (
+                        <div className="mb-4 p-3 rounded-lg bg-red-50 text-red-600 text-sm border border-red-100">
+                            {error}
+                        </div>
+                    )}
 
                     <form className="space-y-5" onSubmit={handleSignup}>
                         <div className="space-y-2">
@@ -154,26 +141,6 @@ const CustomerRegister = () => {
                             )}
                         </button>
                     </form>
-
-                    <div className="relative my-8">
-                        <div className="absolute inset-0 flex items-center">
-                            <div className="w-full border-t border-gray-300/50"></div>
-                        </div>
-                        <div className="relative flex justify-center text-sm">
-                            <span className="px-4 bg-white/30 backdrop-blur-md rounded-full text-gray-500">Or continue with</span>
-                        </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                        <button type="button" className="flex items-center justify-center gap-2 px-4 py-3 bg-white/60 hover:bg-white border border-white/60 rounded-xl transition-all shadow-sm hover:shadow-md cursor-pointer">
-                            <img src="https://www.svgrepo.com/show/475656/google-color.svg" className="w-5 h-5" alt="Google" />
-                            <span className="font-semibold text-gray-700">Google</span>
-                        </button>
-                        <button type="button" className="flex items-center justify-center gap-2 px-4 py-3 bg-white/60 hover:bg-white border border-white/60 rounded-xl transition-all shadow-sm hover:shadow-md cursor-pointer">
-                            <img src="https://www.svgrepo.com/show/475635/apple-color.svg" className="w-5 h-5" alt="Apple" />
-                            <span className="font-semibold text-gray-700">Apple</span>
-                        </button>
-                    </div>
 
                     <p className="text-center mt-8 text-sm text-gray-600">
                         Already have an account? <Link to="/login" className="text-primary font-bold hover:underline">Log in</Link>

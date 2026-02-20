@@ -1,10 +1,53 @@
-import { TrendingUp, Users, AlertTriangle } from 'lucide-react';
+import { TrendingUp, Users, AlertTriangle, Clock, ShieldAlert } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 
 const PharmacyDashboard = () => {
+    const { profile } = useAuth();
+    const isPending = profile?.status === 'pending';
+    const isRejected = profile?.status === 'rejected';
+
+    if (isRejected) {
+        return (
+            <div className="flex items-center justify-center min-h-[60vh]">
+                <div className="glass-card p-12 max-w-lg text-center">
+                    <div className="w-20 h-20 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-6">
+                        <ShieldAlert size={40} />
+                    </div>
+                    <h2 className="text-2xl font-bold text-gray-900 mb-4">Application Rejected</h2>
+                    <p className="text-gray-600 mb-6">
+                        Unfortunately, your pharmacy application was not approved at this time. This could be due to invalid documentation or license verification issues.
+                    </p>
+                    <button className="btn btn-primary px-8">Contact Support</button>
+                </div>
+            </div>
+        );
+    }
+
     return (
         <div className="space-y-6">
+            {isPending && (
+                <div className="bg-gradient-to-r from-amber-500 to-orange-600 rounded-3xl p-6 text-white shadow-lg shadow-orange-200 animate-in slide-in-from-top-4 duration-500">
+                    <div className="flex flex-col md:flex-row items-center gap-6">
+                        <div className="w-16 h-16 bg-white/20 backdrop-blur-md rounded-2xl flex items-center justify-center shrink-0">
+                            <Clock size={32} className="animate-pulse" />
+                        </div>
+                        <div className="flex-1 text-center md:text-left">
+                            <h3 className="text-xl font-bold mb-1">Account Under Review</h3>
+                            <p className="text-white/80 text-sm">
+                                Your registration is currently being verified by OMAB compliance. Some features will be limited until approval. This usually takes 24-48 hours.
+                            </p>
+                        </div>
+                        <div className="shrink-0 flex gap-3">
+                            <div className="px-4 py-2 bg-white/10 backdrop-blur-md rounded-xl text-xs font-bold border border-white/20 italic">
+                                STATUS: PENDING
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Metrics Row */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+            <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 ${isPending ? 'opacity-60 grayscale' : ''}`}>
                 <div className="glass-card p-6">
                     <div className="flex justify-between items-start mb-4">
                         <div>

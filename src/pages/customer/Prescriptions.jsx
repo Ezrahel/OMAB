@@ -1,24 +1,66 @@
-import { useState } from 'react';
-import { Upload, FileText, CheckCircle, Clock, AlertCircle, X } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { Upload, FileText, CheckCircle, Clock, X, Loader2, AlertCircle } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 
 const Prescriptions = () => {
+    const { uploadPrescriptions, fetchPrescriptions } = useAuth();
     const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
     const [uploadStep, setUploadStep] = useState(1); // 1: Select, 2: Review, 3: Success
+    const [prescriptions, setPrescriptions] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [uploading, setUploading] = useState(false);
+    const [selectedFiles, setSelectedFiles] = useState([]);
+    const [notes, setNotes] = useState('');
+    const fileInputRef = useRef(null);
 
-    const prescriptions = [
-        { id: 'RX-9928', date: 'Oct 24, 2024', doctor: 'Dr. A. Ibrahim', status: 'Approved', items: 'Amoxicillin 500mg' },
-        { id: 'RX-9929', date: 'Oct 10, 2024', doctor: 'Dr. B. Okafor', status: 'Pending', items: 'Lisinopril 10mg' },
-    ];
+    useEffect(() => {
+        loadPrescriptions();
+    }, []);
 
-    const handleUpload = () => {
-        // Simulate upload
-        setUploadStep(2);
-        setTimeout(() => setUploadStep(3), 1500);
+    const loadPrescriptions = async () => {
+        try {
+            const data = await fetchPrescriptions();
+            setPrescriptions(data);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleFileChange = (e) => {
+        const files = Array.from(e.target.files);
+        setSelectedFiles(files);
+        if (files.length > 0) setUploadStep(2);
+    };
+
+    const handleUpload = async () => {
+        if (selectedFiles.length === 0) return;
+        setUploading(true);
+        try {
+            await uploadPrescriptions(selectedFiles, notes);
+            setUploadStep(3);
+            loadPrescriptions();
+        } catch (error) {
+            console.error(error);
+            alert("Failed to upload prescriptions: " + error.message);
+            setUploadStep(1);
+        } finally {
+            setUploading(false);
+        }
     };
 
     const closeUpload = () => {
         setIsUploadModalOpen(false);
         setUploadStep(1);
+        setSelectedFiles([]);
+        setNotes('');
+    };
+
+    const formatDate = (dateString) => {
+        return new Date(dateString).toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric'
+        });
     };
 
     return (
@@ -35,28 +77,47 @@ const Prescriptions = () => {
 
             {/* Prescription List */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-                {prescriptions.map(rx => (
-                    <div key={rx.id} className="glass-card p-6 relative group">
-                        <div className="flex justify-between items-start mb-4">
-                            <div className="p-3 bg-blue-50 text-primary rounded-xl">
-                                <FileText size={24} />
-                            </div>
-                            <span className={`px-2 py-1 rounded-full text-xs font-bold ${rx.status === 'Approved' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'
-                                }`}>
-                                {rx.status}
-                            </span>
-                        </div>
-                        <h3 className="font-bold text-lg mb-1">{rx.items}</h3>
-                        <p className="text-sm text-gray-500 mb-4">Prescribed by {rx.doctor}</p>
-                        <div className="flex items-center gap-2 text-xs text-gray-400">
-                            <Clock size={12} /> {rx.date}
-                        </div>
-
-                        <div className="absolute top-4 right-12 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <button className="text-primary text-sm font-semibold hover:underline">View</button>
-                        </div>
+                {loading ? (
+                    <div className="col-span-full flex justify-center py-12">
+                        <Loader2 className="animate-spin text-primary" size={40} />
                     </div>
-                ))}
+                ) : prescriptions.length > 0 ? (
+                    prescriptions.map(rx => (
+                        <div key={rx.id} className="glass-card p-6 relative group">
+                            <div className="flex justify-between items-start mb-4">
+                                <div className="p-3 bg-blue-50 text-primary rounded-xl">
+                                    <FileText size={24} />
+                                </div>
+                                <span className={`px-2 py-1 rounded-full text-xs font-bold ${rx.status === 'verified' ? 'bg-green-100 text-green-700' :
+                                    rx.status === 'rejected' ? 'bg-red-100 text-red-700' :
+                                        'bg-yellow-100 text-yellow-700'
+                                    }`}>
+                                    {rx.status.charAt(0).toUpperCase() + rx.status.slice(1)}
+                                </span>
+                            </div>
+                            <h3 className="font-bold text-lg mb-1">
+                                {rx.image_urls ? `${rx.image_urls.split(',').length} Document(s)` : 'No Documents'}
+                            </h3>
+                            <p className="text-sm text-gray-500 mb-4 truncate">
+                                {rx.notes || 'No notes provided'}
+                            </p>
+                            <div className="flex items-center gap-2 text-xs text-gray-400">
+                                <Clock size={12} /> {formatDate(rx.created_at)}
+                            </div>
+
+                            <div className="absolute top-4 right-12 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <a
+                                    href={rx.image_urls?.split(',')[0]}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-primary text-sm font-semibold hover:underline"
+                                >
+                                    View
+                                </a>
+                            </div>
+                        </div>
+                    ))
+                ) : null}
 
                 {/* Empty State / Prompt */}
                 <div
@@ -67,7 +128,7 @@ const Prescriptions = () => {
                         <Upload size={20} />
                     </div>
                     <p className="font-medium text-gray-600">Upload a new prescription</p>
-                    <p className="text-xs text-gray-400">PDF, JPG or PNG</p>
+                    <p className="text-xs text-gray-400">Multiple files supported (PDF, JPG, PNG)</p>
                 </div>
             </div>
 
@@ -87,21 +148,65 @@ const Prescriptions = () => {
                                 <h3 className="text-xl font-bold mb-2">Upload Prescription</h3>
                                 <p className="text-gray-500 mb-6 text-sm">Please ensure the doctor’s name and date are clearly visible.</p>
 
-                                <div className="border-2 border-dashed border-primary/30 bg-blue-50/50 rounded-xl p-8 mb-6 cursor-pointer hover:bg-blue-50 transition-colors">
+                                <div
+                                    onClick={() => fileInputRef.current?.click()}
+                                    className="border-2 border-dashed border-primary/30 bg-blue-50/50 rounded-xl p-8 mb-6 cursor-pointer hover:bg-blue-50 transition-colors"
+                                >
                                     <p className="text-primary font-medium">Click to browse files</p>
+                                    <p className="text-xs text-gray-400 mt-1">You can select multiple files</p>
                                 </div>
+                                <input
+                                    type="file"
+                                    ref={fileInputRef}
+                                    onChange={handleFileChange}
+                                    multiple
+                                    accept="image/*,.pdf"
+                                    className="hidden"
+                                />
 
-                                <button onClick={handleUpload} className="btn btn-primary w-full">
-                                    Simulate Upload
+                                <button onClick={() => setIsUploadModalOpen(false)} className="text-gray-400 text-sm font-bold hover:text-gray-600">
+                                    Cancel
                                 </button>
                             </div>
                         )}
 
                         {uploadStep === 2 && (
-                            <div className="text-center py-8">
-                                <div className="w-16 h-16 border-4 border-blue-100 border-t-primary rounded-full animate-spin mx-auto mb-4"></div>
-                                <h3 className="text-lg font-bold">Verifying Document...</h3>
-                                <p className="text-sm text-gray-500">Our AI is checking for validity.</p>
+                            <div className="space-y-6">
+                                <div className="text-center">
+                                    <h3 className="text-xl font-bold mb-1">Confirm Upload</h3>
+                                    <p className="text-sm text-gray-500">{selectedFiles.length} file(s) selected</p>
+                                </div>
+
+                                <div className="max-h-32 overflow-y-auto space-y-2 py-2">
+                                    {selectedFiles.map((file, idx) => (
+                                        <div key={idx} className="flex items-center gap-2 p-3 bg-gray-50 rounded-xl text-xs font-medium text-gray-600">
+                                            <FileText size={16} className="text-primary" />
+                                            {file.name}
+                                        </div>
+                                    ))}
+                                </div>
+
+                                <div className="space-y-2">
+                                    <label className="text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Notes (Optional)</label>
+                                    <textarea
+                                        value={notes}
+                                        onChange={(e) => setNotes(e.target.value)}
+                                        className="w-full bg-gray-50/50 border border-gray-100 rounded-2xl px-4 py-3 outline-none focus:ring-4 focus:ring-primary/10 transition-all text-sm h-24"
+                                        placeholder="Add any specific instructions for the pharmacist..."
+                                    />
+                                </div>
+
+                                <button
+                                    onClick={handleUpload}
+                                    disabled={uploading}
+                                    className="btn btn-primary w-full gap-2 h-14 text-lg"
+                                >
+                                    {uploading ? (
+                                        <Loader2 className="animate-spin" />
+                                    ) : (
+                                        <>Upload Now</>
+                                    )}
+                                </button>
                             </div>
                         )}
 

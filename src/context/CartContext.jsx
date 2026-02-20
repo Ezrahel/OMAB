@@ -2,6 +2,7 @@ import { createContext, useState, useContext } from 'react';
 
 const CartContext = createContext();
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useCart = () => useContext(CartContext);
 
 export const CartProvider = ({ children }) => {
@@ -12,9 +13,16 @@ export const CartProvider = ({ children }) => {
         setCart(prev => {
             const existing = prev.find(item => item.id === product.id);
             if (existing) {
-                return prev.map(item => item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item);
+                return prev.map(item => item.id === product.id ? { ...item, quantity: item.quantity + (product.bulk_min_quantity || 1) } : item);
             }
-            return [...prev, { ...product, quantity: 1 }];
+            const initialQty = product.is_bulk_available ? (product.bulk_min_quantity || 10) : 1;
+            return [...prev, {
+                ...product,
+                quantity: initialQty,
+                is_bulk: product.is_bulk_available || false,
+                type: product.type || 'otc',
+                price: product.is_bulk_available ? (product.bulk_price || product.price) : (product.price || 0)
+            }];
         });
         setIsCartOpen(true);
     };
@@ -26,7 +34,8 @@ export const CartProvider = ({ children }) => {
     const updateQuantity = (productId, delta) => {
         setCart(prev => prev.map(item => {
             if (item.id === productId) {
-                return { ...item, quantity: Math.max(1, item.quantity + delta) };
+                const minQty = item.is_bulk ? (item.bulk_min_quantity || 10) : 1;
+                return { ...item, quantity: Math.max(minQty, item.quantity + delta) };
             }
             return item;
         }));

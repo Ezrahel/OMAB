@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import {
     LayoutDashboard,
+    ShoppingBag,
     Users,
     Package,
     ShieldCheck,
@@ -12,10 +13,12 @@ import {
     Menu,
     X
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { useNavigate } from 'react-router-dom';
 
 const AdminLayout = () => {
+    const { profile } = useAuth();
     const location = useLocation();
     const navigate = useNavigate();
     const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -24,8 +27,9 @@ const AdminLayout = () => {
         { name: 'Overview', path: '/admin', icon: LayoutDashboard },
         { name: 'Pharmacy Approvals', path: '/admin/pharmacies', icon: ShieldCheck },
         { name: 'User Panels', path: '/admin/users', icon: Users },
+        { name: 'Orders', path: '/admin/orders', icon: ShoppingBag },
         { name: 'Role Management', path: '/admin/roles', icon: Users },
-        { name: 'Inventory System', path: '/admin/inventory', icon: Package },
+        { name: 'Product Catalog', path: '/admin/products', icon: Package },
         { name: 'System Settings', path: '/admin/settings', icon: Settings },
     ];
 
@@ -101,7 +105,7 @@ const AdminLayout = () => {
                         className="flex items-center gap-3 px-4 py-3.5 text-gray-500 hover:text-red-500 hover:bg-red-50 rounded-2xl transition-all w-full group"
                     >
                         <LogOut size={22} className="group-hover:-translate-x-1 transition-transform" />
-                        <span className="font-medium">Sign Out</span>
+                        <span className="font-medium">Logout</span>
                     </button>
                 </div>
             </aside>
@@ -145,12 +149,16 @@ const AdminLayout = () => {
 
                         <div className="flex items-center gap-2 sm:gap-3 pl-2 sm:pl-6 border-l border-gray-200/50">
                             <div className="text-right hidden lg:block">
-                                <p className="text-sm font-semibold text-gray-900">Admin User</p>
-                                <p className="text-xs text-blue-500 font-medium">Super Admin</p>
+                                <p className="text-sm font-semibold text-gray-900">{profile?.full_name || 'Admin User'}</p>
+                                <p className="text-xs text-blue-500 font-medium">{profile?.is_superadmin ? 'Super Admin' : 'Administrator'}</p>
                             </div>
                             <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-gray-100 to-gray-200 p-0.5 shadow-inner">
-                                <div className="w-full h-full rounded-[14px] bg-white flex items-center justify-center text-primary font-bold text-sm sm:text-lg">
-                                    AU
+                                <div className="w-full h-full rounded-[14px] bg-white flex items-center justify-center text-primary font-bold text-sm sm:text-lg overflow-hidden">
+                                    {profile?.avatar_url ? (
+                                        <img src={profile.avatar_url} alt="Avatar" className="w-full h-full object-cover" />
+                                    ) : (
+                                        (profile?.full_name || 'A').split(' ').map(n => n[0]).join('').toUpperCase()
+                                    )}
                                 </div>
                             </div>
                         </div>

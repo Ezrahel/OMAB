@@ -4,7 +4,8 @@ import {
     TrendingUp,
     Activity,
     ArrowUpRight,
-    ArrowDownRight
+    ArrowDownRight,
+    Loader2
 } from 'lucide-react';
 import {
     AreaChart,
@@ -17,9 +18,20 @@ import {
     BarChart,
     Bar
 } from 'recharts';
+import { useState, useEffect } from 'react';
+import { supabase } from '../../lib/supabase';
 
 const AdminDashboard = () => {
-    // Mock Data for Charts
+    const [stats, setStats] = useState({
+        revenue: 0,
+        users: 0,
+        orders: 0,
+        pharmacies: 0
+    });
+    const [recentActivity, setRecentActivity] = useState([]);
+    const [loading, setLoading] = useState(true);
+
+    // Mock Data for Charts (keeping mock for charts to ensure visual appeal without complex backend aggregation)
     const revenueData = [
         { name: 'Jan', value: 4000 },
         { name: 'Feb', value: 3000 },
@@ -40,15 +52,75 @@ const AdminDashboard = () => {
         { name: 'Sun', customers: 60, pharmacies: 1 },
     ];
 
-    const StatCard = ({ title, value, trend, trendValue, icon: Icon, color }) => (
+    useEffect(() => {
+        fetchDashboardData();
+    }, []);
+
+    const fetchDashboardData = async () => {
+        try {
+            setLoading(true);
+
+            // 1. Revenue & Orders
+            const { data: orders, error: ordersError } = await supabase
+                .from('orders')
+                .select('total_amount, created_at, status, customer:profiles(full_name)')
+                .order('created_at', { ascending: false });
+
+            if (ordersError) throw ordersError;
+
+            const totalRevenue = orders?.reduce((acc, order) => acc + (parseFloat(order.total_amount) || 0), 0) || 0;
+            const totalOrders = orders?.length || 0;
+
+            // 2. Users (Customers)
+            const { count: userCount, error: userError } = await supabase
+                .from('profiles')
+                .select('*', { count: 'exact', head: true })
+                .eq('role', 'customer');
+
+            if (userError) throw userError;
+
+            // 3. Pharmacies
+            const { count: pharmacyCount, error: pharmacyError } = await supabase
+                .from('pharmacies')
+                .select('*', { count: 'exact', head: true })
+                .eq('status', 'approved');
+
+            if (pharmacyError) throw pharmacyError;
+
+            setStats({
+                revenue: totalRevenue,
+                users: userCount || 0,
+                orders: totalOrders,
+                pharmacies: pharmacyCount || 0
+            });
+
+            // Recent Activity from orders
+            const activities = orders?.slice(0, 5).map(order => ({
+                id: order.id,
+                user: order.customer?.full_name?.split(' ').map(n => n[0]).join('') || '?',
+                message: `New order placed worth ₦${order.total_amount}`,
+                time: new Date(order.created_at).toLocaleDateString()
+            })) || [];
+
+            setRecentActivity(activities);
+
+        } catch (error) {
+            console.error('Error fetching dashboard data:', error);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    // eslint-disable-next-line no-unused-vars
+    const StatCard = ({ title, value, trend, trendValue, icon: IconComponent, color }) => (
         <div className="glass-card p-6 relative overflow-hidden group">
             <div className={`absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity ${color}`}>
-                <Icon size={64} />
+                <IconComponent size={64} />
             </div>
 
             <div className="relative z-10">
                 <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-4 ${color} bg-opacity-10 text-current`}>
-                    <Icon size={24} className={color.replace('bg-', 'text-')} />
+                    <IconComponent size={24} className={color.replace('bg-', 'text-')} />
                 </div>
                 <p className="text-gray-500 font-medium text-sm">{title}</p>
                 <h3 className="text-3xl font-bold text-gray-800 mt-1">{value}</h3>
@@ -70,7 +142,7 @@ const AdminDashboard = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                 <StatCard
                     title="Total Revenue"
-                    value="₦4.2M"
+                    value={`₦${stats.revenue.toLocaleString()}`}
                     trend="up"
                     trendValue="12.5%"
                     icon={TrendingUp}
@@ -78,7 +150,7 @@ const AdminDashboard = () => {
                 />
                 <StatCard
                     title="Active Users"
-                    value="1,234"
+                    value={stats.users}
                     trend="up"
                     trendValue="5.2%"
                     icon={Users}
@@ -86,7 +158,7 @@ const AdminDashboard = () => {
                 />
                 <StatCard
                     title="Total Orders"
-                    value="856"
+                    value={stats.orders}
                     trend="down"
                     trendValue="2.1%"
                     icon={ShoppingCart}
@@ -94,7 +166,7 @@ const AdminDashboard = () => {
                 />
                 <StatCard
                     title="Active Pharmacies"
-                    value="42"
+                    value={stats.pharmacies}
                     trend="up"
                     trendValue="8.4%"
                     icon={Activity}
@@ -166,20 +238,18 @@ const AdminDashboard = () => {
 
             {/* Recent Activity */}
             <div className="glass-card p-6">
-                <h3 className="text-xl font-bold text-gray-800 mb-6">Recent System Activity</h3>
+                <h3 className="text-xl font-bold text-gray-800 mb-6">Recent System Activity (Orders)</h3>
                 <div className="space-y-6">
-                    {[1, 2, 3].map((item, index) => (
+                    {loading ? <Loader2 className="animate-spin" /> : recentActivity.length === 0 ? <p className="text-gray-400">No recent activity</p> : recentActivity.map((item, index) => (
                         <div key={index} className="flex gap-4 items-start pb-6 border-b border-gray-100 last:border-0 last:pb-0">
                             <div className="min-w-[40px] h-10 rounded-full bg-blue-50 flex items-center justify-center text-primary font-bold">
-                                {index === 0 ? 'JD' : index === 1 ? 'RX' : 'SY'}
+                                {item.user}
                             </div>
                             <div>
                                 <p className="text-gray-800 font-medium text-sm">
-                                    {index === 0 ? 'Flourish placed a new order #9921' :
-                                        index === 1 ? 'HealthPlus Pharmacy updated inventory' :
-                                            'System Backup completed successfully'}
+                                    {item.message}
                                 </p>
-                                <span className="text-xs text-gray-400 block mt-1">2 hours ago</span>
+                                <span className="text-xs text-gray-400 block mt-1">{item.time}</span>
                             </div>
                         </div>
                     ))}

@@ -1,10 +1,16 @@
 import { ArrowRight, Truck, ShieldCheck, MapPin, Star, MessageCircle, Heart, ChevronDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 
 const Home = () => {
     // FAQ State
     const [openFaq, setOpenFaq] = useState(null);
+    const { user, profile } = useAuth();
+
+    // Determine Dashboard Link
+    const dashboardLink = profile?.role === 'pharmacy' ? '/pharmacy' :
+        profile?.role === 'admin' ? '/admin' : '/customer';
 
     const toggleFaq = (index) => {
         setOpenFaq(openFaq === index ? null : index);
@@ -52,12 +58,21 @@ const Home = () => {
                         Access prescription medicines, over-the-counter products, and expert medical advice from the comfort of your home. Fast, secure, and reliable.
                     </p>
                     <div className="flex flex-wrap gap-4">
-                        <Link to="/register/customer" className="btn btn-primary gap-2">
-                            Order Medicines <ArrowRight size={20} />
-                        </Link>
-                        <Link to="/register/pharmacy" className="btn btn-glass">
-                            Partner with Us
-                        </Link>
+                        {user ? (
+                            <Link to={dashboardLink} className="btn btn-primary gap-2">
+                                Go to Dashboard <ArrowRight size={20} />
+                            </Link>
+                        ) : (
+                            <Link to="/register/customer" className="btn btn-primary gap-2">
+                                Get Started <ArrowRight size={20} />
+                            </Link>
+                        )}
+
+                        {!user && (
+                            <Link to="/register/pharmacy" className="btn btn-glass">
+                                Partner with Us
+                            </Link>
+                        )}
                     </div>
                 </div>
 
@@ -242,9 +257,9 @@ const Home = () => {
             </section>
 
             {/* Floating Contact Button */}
-            <a href="/contact" className="fixed bottom-8 right-8 w-16 h-16 bg-primary text-white rounded-full flex items-center justify-center shadow-lg hover:bg-primary-dark transition-colors z-50 animate-bounce cursor-pointer">
+            <Link to="/contact" className="fixed bottom-8 right-8 w-16 h-16 bg-primary text-white rounded-full flex items-center justify-center shadow-lg hover:bg-primary-dark transition-colors z-50 animate-bounce cursor-pointer">
                 <MessageCircle size={32} />
-            </a>
+            </Link>
         </div>
     );
 };

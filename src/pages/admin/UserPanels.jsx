@@ -19,6 +19,8 @@ const UserPanels = () => {
         activePharmacies: 0,
         pendingPharmacies: 0
     });
+    const [customers, setCustomers] = useState([]);
+    const [pharmaciesData, setPharmaciesData] = useState([]);
     const [view, setView] = useState('customers');
 
     useEffect(() => {
@@ -28,47 +30,41 @@ const UserPanels = () => {
     const fetchData = async () => {
         setLoading(true);
         try {
-            // Fetch pharmacy counts by status
+            // Fetch pharmacies
             const { data: pharmacies, error: pharmacyError } = await supabase
                 .from('pharmacies')
-                .select('status');
+                .select('*')
+                .order('created_at', { ascending: false });
 
             if (pharmacyError) throw pharmacyError;
+
+            // Fetch customers (profiles with role 'customer')
+            const { data: customersData, error: customerError } = await supabase
+                .from('profiles')
+                .select('*')
+                .eq('role', 'customer')
+                .order('updated_at', { ascending: false });
+
+            if (customerError) throw customerError;
 
             const activePharmacies = pharmacies?.filter(p => p.status === 'approved').length || 0;
             const pendingPharmacies = pharmacies?.filter(p => p.status === 'pending').length || 0;
 
-            // Fetch customer (profile) count
-            const { count: customerCount, error: customerError } = await supabase
-                .from('profiles')
-                .select('*', { count: 'exact', head: true });
-
-            if (customerError) throw customerError;
-
             setStats({
-                totalCustomers: customerCount || 0,
+                totalCustomers: customersData?.length || 0,
                 activePharmacies,
                 pendingPharmacies
             });
+
+            setCustomers(customersData || []);
+            setPharmaciesData(pharmacies || []);
+
         } catch (error) {
             console.error('Error fetching user data:', error);
         } finally {
             setLoading(false);
         }
     };
-
-    // Mock Data for Visualizations
-    const customerData = [
-        { id: 1, name: 'Florish Temitope', email: 'florish@example.com', orders: 15, joined: '2 days ago', status: 'active' },
-        { id: 2, name: 'Adebola Olaoluwa', email: 'adebola@example.com', orders: 8, joined: '1 week ago', status: 'active' },
-        { id: 3, name: 'Tianah Abimbola', email: 'tianah@example.com', orders: 3, joined: '3 weeks ago', status: 'inactive' },
-    ];
-
-    const pharmacyData = [
-        { id: 1, name: 'HealthPlus Pharmacy', location: 'Lagos', products: 150, revenue: '₦2.1M', status: 'active' },
-        { id: 2, name: 'MedCare Outlets', location: 'Abuja', products: 85, revenue: '₦900K', status: 'active' },
-        { id: 3, name: 'DrugMart', location: 'Port Harcourt', products: 230, revenue: '₦3.5M', status: 'active' },
-    ];
 
     if (loading) {
         return (
@@ -146,46 +142,44 @@ const UserPanels = () => {
                 <div className="glass-card overflow-hidden">
                     <div className="p-6 border-b border-gray-100 flex justify-between items-center">
                         <h3 className="text-lg font-bold text-gray-800">Customer Overview</h3>
-                        <span className="text-xs text-gray-400">Showing recent activity</span>
+                        <span className="text-xs text-gray-400">Showing all customers</span>
                     </div>
                     <div className="overflow-x-auto">
                         <table className="w-full text-left">
                             <thead>
                                 <tr className="bg-gray-50/50">
                                     <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase">Customer</th>
-                                    <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase">Orders</th>
+                                    <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase">Username</th>
                                     <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase">Joined</th>
-                                    <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase">Status</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100">
-                                {customerData.map(customer => (
-                                    <tr key={customer.id} className="hover:bg-blue-50/30 transition-colors">
-                                        <td className="px-6 py-4">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-primary font-bold">
-                                                    {customer.name.split(' ').map(n => n[0]).join('')}
-                                                </div>
-                                                <div>
-                                                    <p className="font-semibold text-gray-900">{customer.name}</p>
-                                                    <p className="text-xs text-gray-500">{customer.email}</p>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-4">
-                                            <div className="flex items-center gap-2 text-gray-700">
-                                                <ShoppingCart size={16} className="text-gray-400" />
-                                                <span className="font-medium">{customer.orders}</span>
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-4 text-sm text-gray-500">{customer.joined}</td>
-                                        <td className="px-6 py-4">
-                                            <span className={`px-2.5 py-1 rounded-full text-xs font-bold capitalize ${customer.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
-                                                {customer.status}
-                                            </span>
-                                        </td>
+                                {customers.length === 0 ? (
+                                    <tr>
+                                        <td colSpan="3" className="px-6 py-8 text-center text-gray-400 text-sm">No customers found</td>
                                     </tr>
-                                ))}
+                                ) : (
+                                    customers.map(customer => (
+                                        <tr key={customer.id} className="hover:bg-blue-50/30 transition-colors">
+                                            <td className="px-6 py-4">
+                                                <div className="flex items-center gap-3">
+                                                    <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-primary font-bold overflow-hidden">
+                                                        {customer.avatar_url ? (
+                                                            <img src={customer.avatar_url} alt={customer.full_name} className="w-full h-full object-cover" />
+                                                        ) : (
+                                                            (customer.full_name || 'U').charAt(0).toUpperCase()
+                                                        )}
+                                                    </div>
+                                                    <div>
+                                                        <p className="font-semibold text-gray-900">{customer.full_name || 'Unnamed'}</p>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td className="px-6 py-4 text-sm text-gray-500">@{customer.username}</td>
+                                            <td className="px-6 py-4 text-sm text-gray-500">{new Date(customer.updated_at).toLocaleDateString()}</td>
+                                        </tr>
+                                    ))
+                                )}
                             </tbody>
                         </table>
                     </div>
@@ -195,47 +189,57 @@ const UserPanels = () => {
             {view === 'pharmacies' && (
                 <div className="glass-card overflow-hidden">
                     <div className="p-6 border-b border-gray-100 flex justify-between items-center">
-                        <h3 className="text-lg font-bold text-gray-800">Pharmacy Performance</h3>
-                        <span className="text-xs text-gray-400">Top performing partners</span>
+                        <h3 className="text-lg font-bold text-gray-800">Pharmacy Partners</h3>
+                        <span className="text-xs text-gray-400">All registered pharmacies</span>
                     </div>
                     <div className="overflow-x-auto">
                         <table className="w-full text-left">
                             <thead>
                                 <tr className="bg-gray-50/50">
                                     <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase">Pharmacy</th>
-                                    <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase">Products</th>
-                                    <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase">Revenue</th>
+                                    <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase">Contact</th>
                                     <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase">Status</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100">
-                                {pharmacyData.map(pharmacy => (
-                                    <tr key={pharmacy.id} className="hover:bg-blue-50/30 transition-colors">
-                                        <td className="px-6 py-4">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-10 h-10 rounded-xl bg-green-100 flex items-center justify-center text-green-600">
-                                                    <Building2 size={20} />
-                                                </div>
-                                                <div>
-                                                    <p className="font-semibold text-gray-900">{pharmacy.name}</p>
-                                                    <div className="flex items-center gap-1 text-xs text-gray-500">
-                                                        <MapPin size={12} />
-                                                        {pharmacy.location}
+                                {pharmaciesData.length === 0 ? (
+                                    <tr>
+                                        <td colSpan="3" className="px-6 py-8 text-center text-gray-400 text-sm">No pharmacies found</td>
+                                    </tr>
+                                ) : (
+                                    pharmaciesData.map(pharmacy => (
+                                        <tr key={pharmacy.id} className="hover:bg-blue-50/30 transition-colors">
+                                            <td className="px-6 py-4">
+                                                <div className="flex items-center gap-3">
+                                                    <div className="w-10 h-10 rounded-xl bg-green-100 flex items-center justify-center text-green-600">
+                                                        <Building2 size={20} />
+                                                    </div>
+                                                    <div>
+                                                        <p className="font-semibold text-gray-900">{pharmacy.name}</p>
+                                                        <div className="flex items-center gap-1 text-xs text-gray-500">
+                                                            <MapPin size={12} />
+                                                            {pharmacy.address}
+                                                        </div>
                                                     </div>
                                                 </div>
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-4 font-medium text-gray-700">{pharmacy.products}</td>
-                                        <td className="px-6 py-4">
-                                            <span className="font-bold text-green-600">{pharmacy.revenue}</span>
-                                        </td>
-                                        <td className="px-6 py-4">
-                                            <span className="px-2.5 py-1 rounded-full text-xs font-bold capitalize bg-green-100 text-green-700">
-                                                {pharmacy.status}
-                                            </span>
-                                        </td>
-                                    </tr>
-                                ))}
+                                            </td>
+                                            <td className="px-6 py-4">
+                                                <div className="text-sm">
+                                                    <div className="text-gray-900">{pharmacy.email}</div>
+                                                    <div className="text-gray-500 text-xs">{pharmacy.phone}</div>
+                                                </div>
+                                            </td>
+                                            <td className="px-6 py-4">
+                                                <span className={`px-2.5 py-1 rounded-full text-xs font-bold capitalize ${pharmacy.status === 'approved' ? 'bg-green-100 text-green-700' :
+                                                        pharmacy.status === 'rejected' ? 'bg-red-100 text-red-700' :
+                                                            'bg-yellow-100 text-yellow-700'
+                                                    }`}>
+                                                    {pharmacy.status}
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    ))
+                                )}
                             </tbody>
                         </table>
                     </div>

@@ -1,14 +1,27 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Mail, Lock, ArrowRight, Loader2 } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { useAuth } from '../context/AuthContext';
 
 const Login = () => {
     const navigate = useNavigate();
+    const { signIn, profile, user } = useAuth();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
+
+    useEffect(() => {
+        if (user) {
+            if (profile?.role === 'admin') {
+                navigate('/admin', { replace: true });
+            } else if (profile?.role === 'pharmacy') {
+                navigate('/pharmacy', { replace: true });
+            } else {
+                navigate(profile ? '/customer' : '/', { replace: true });
+            }
+        }
+    }, [user, profile, navigate]);
 
     const handleLogin = async (e) => {
         e.preventDefault();
@@ -16,41 +29,11 @@ const Login = () => {
         setError(null);
 
         try {
-            const { data: { user }, error: authError } = await supabase.auth.signInWithPassword({
-                email,
-                password,
-            });
-
-            if (authError) throw authError;
-
-            // Check if user is a pharmacy
-            const { data: pharmacy } = await supabase
-                .from('pharmacies')
-                .select('status')
-                .eq('user_id', user.id)
-                .single();
-
-            if (pharmacy) {
-                if (pharmacy.status === 'approved') {
-                    navigate('/pharmacy');
-                } else if (pharmacy.status === 'pending') {
-                    alert('Your pharmacy account is pending approval.');
-                    navigate('/'); // Or remain on login with message
-                } else {
-                    alert('Your application was rejected.');
-                }
-                return;
-            }
-
-            // Check if user is a customer profile
-            // (Assuming all non-pharmacies are customers or we check profiles table)
-            // Just redirect to customer dashboard for now if they are not pharmacy
-            navigate('/customer');
-
+            await signIn(email, password);
+            // AuthContext will handle profile fetching and state updates
+            // useEffect will handle redirect based on profile.role
         } catch (err) {
-            console.error('Login error:', err);
-            setError(err.message);
-        } finally {
+            setError(err.message || 'Failed to sign in');
             setLoading(false);
         }
     };
@@ -106,7 +89,7 @@ const Login = () => {
                         <div className="space-y-2">
                             <div className="flex justify-between items-center ml-1">
                                 <label className="text-sm font-semibold text-gray-700">Password</label>
-                                <a href="#" className="text-xs font-semibold text-primary hover:text-primary-dark">Forgot Password?</a>
+                                <Link to="/forgot-password" size="xs" className="text-xs font-semibold text-primary hover:text-primary-dark">Forgot Password?</Link>
                             </div>
                             <div className="relative group">
                                 <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-primary transition-colors" size={20} />
@@ -140,30 +123,10 @@ const Login = () => {
                         </button>
                     </form>
 
-                    <div className="relative my-8">
-                        <div className="absolute inset-0 flex items-center">
-                            <div className="w-full border-t border-gray-300/50"></div>
-                        </div>
-                        <div className="relative flex justify-center text-sm">
-                            <span className="px-4 bg-white/30 backdrop-blur-md rounded-full text-gray-500">Or continue with</span>
-                        </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                        <button type="button" className="flex items-center justify-center gap-2 px-4 py-3 bg-white/60 hover:bg-white border border-white/60 rounded-xl transition-all shadow-sm hover:shadow-md cursor-pointer">
-                            <img src="https://www.svgrepo.com/show/475656/google-color.svg" className="w-5 h-5" alt="Google" />
-                            <span className="font-semibold text-gray-700">Google</span>
-                        </button>
-                        <button type="button" className="flex items-center justify-center gap-2 px-4 py-3 bg-white/60 hover:bg-white border border-white/60 rounded-xl transition-all shadow-sm hover:shadow-md cursor-pointer">
-                            <img src="https://www.svgrepo.com/show/475635/apple-color.svg" className="w-5 h-5" alt="Apple" />
-                            <span className="font-semibold text-gray-700">Apple</span>
-                        </button>
-                    </div>
-
-                    <p className="text-center mt-8 text-sm text-gray-600 space-y-2">
+                    <div className="text-center mt-8 text-sm text-gray-600 space-y-2">
                         <div className="block">Don't have an account? <Link to="/register/customer" className="text-primary font-bold hover:underline">Create Account</Link></div>
-                        <div className="block">Or <Link to="/retail-registration" className="text-primary font-bold hover:underline">Become a Retailer</Link></div>
-                    </p>
+                        <div className="block">Or <Link to="/register/pharmacy" className="text-primary font-bold hover:underline">Become a Retailer</Link></div>
+                    </div>
                 </div>
             </div>
         </div>

@@ -1,10 +1,31 @@
-import { Outlet, Link } from 'react-router-dom';
-import { User, Menu, X } from 'lucide-react';
+import { Outlet, Link, useNavigate } from 'react-router-dom';
+import { User, Menu, X, LogOut } from 'lucide-react';
 import { useState } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { supabase } from '../lib/supabase';
 import Footer from '../components/Footer';
 
 const MainLayout = () => {
     const [isMenuOpen, setIsMenuOpen] = useState(false);
+    const { user, profile, loading, signOut } = useAuth();
+    const navigate = useNavigate();
+
+    const getDashboardLink = () => {
+        if (profile?.role === 'admin') return '/admin';
+        if (profile?.role === 'pharmacy') return '/pharmacy';
+        return '/customer';
+    };
+
+    const handleLogout = async () => {
+        try {
+            await signOut();
+            navigate('/login');
+        } catch (error) {
+            console.error('Error signing out:', error);
+        }
+    };
+
+    const dashboardLink = getDashboardLink();
 
     return (
         <div className="main-layout">
@@ -13,8 +34,8 @@ const MainLayout = () => {
                 <div className="container mx-auto">
                     <div className="glass-panel flex items-center justify-between px-6 py-3 relative">
                         {/* Logo Area */}
-                        <Link to="/" className="flex items-center gap-2 text-primary no-underline z-50">
-                            <img src="/omab_logo.jpg" alt="OMAB Pharma" className="w-8 h-8 sm:w-10 sm:h-10 object-contain rounded-lg" />
+                        <Link to="/" className="flex items-center gap-3 text-primary no-underline z-50">
+                            <img src="/omab_logo.jpg" alt="OMAB Pharma" className="h-10 w-auto object-contain" />
                             <span className="text-lg sm:text-xl font-bold tracking-tight text-[#1a1a1a]">OMAB Pharma</span>
                         </Link>
 
@@ -23,17 +44,39 @@ const MainLayout = () => {
                             <Link to="/" className="text-sm font-medium text-gray-600 hover:text-primary transition-colors no-underline">Home</Link>
                             <Link to="/services" className="text-sm font-medium text-gray-600 hover:text-primary transition-colors no-underline">Services</Link>
                             <Link to="/about" className="text-sm font-medium text-gray-600 hover:text-primary transition-colors no-underline">About Us</Link>
-                            <Link to="/retail-registration" className="text-sm font-medium text-gray-600 hover:text-primary transition-colors no-underline">Partner with Us</Link>
+                            <Link to="/register/pharmacy" className="text-sm font-medium text-gray-600 hover:text-primary transition-colors no-underline">Partner with Us</Link>
                             <Link to="/contact" className="text-sm font-medium text-gray-600 hover:text-primary transition-colors no-underline">Contact</Link>
                         </div>
 
                         {/* Desktop Auth Buttons */}
                         <div className="hidden md:flex items-center gap-3">
-                            <Link to="/login" className="text-sm font-semibold text-primary hover:text-primary-dark no-underline px-2">Login</Link>
-                            <div className="h-4 w-[1px] bg-gray-300"></div>
-                            <Link to="/register/customer" className="btn btn-primary text-sm py-2 px-6 no-underline">
-                                Get Started
-                            </Link>
+                            {loading ? (
+                                <div className="h-10 flex items-center px-6">
+                                    <div className="h-4 w-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
+                                </div>
+                            ) : user ? (
+                                <>
+                                    {profile?.role === 'customer' && (
+                                        <Link to="/customer/pharmacies" className="text-sm font-semibold text-primary hover:text-primary-dark no-underline px-2">Browse Pharmacy</Link>
+                                    )}
+                                    <Link to={dashboardLink} className="text-sm font-semibold text-primary hover:text-primary-dark no-underline px-2">
+                                        Dashboard
+                                    </Link>
+                                    <div className="h-4 w-[1px] bg-gray-300"></div>
+                                    <button onClick={handleLogout} className="btn btn-primary text-sm py-2 px-6 no-underline flex items-center gap-2">
+                                        <LogOut size={16} />
+                                        Logout
+                                    </button>
+                                </>
+                            ) : (
+                                <>
+                                    <Link to="/login" className="text-sm font-semibold text-primary hover:text-primary-dark no-underline px-2">Login</Link>
+                                    <div className="h-4 w-[1px] bg-gray-300"></div>
+                                    <Link to="/register/customer" className="btn btn-primary text-sm py-2 px-6 no-underline">
+                                        Get Started
+                                    </Link>
+                                </>
+                            )}
                         </div>
 
                         {/* Mobile Menu Toggle */}
@@ -51,12 +94,31 @@ const MainLayout = () => {
                                     <Link onClick={() => setIsMenuOpen(false)} to="/" className="text-base font-medium text-gray-700 hover:text-primary py-2 border-b border-gray-100">Home</Link>
                                     <Link onClick={() => setIsMenuOpen(false)} to="/services" className="text-base font-medium text-gray-700 hover:text-primary py-2 border-b border-gray-100">Services</Link>
                                     <Link onClick={() => setIsMenuOpen(false)} to="/about" className="text-base font-medium text-gray-700 hover:text-primary py-2 border-b border-gray-100">About Us</Link>
-                                    <Link onClick={() => setIsMenuOpen(false)} to="/retail-registration" className="text-base font-medium text-gray-700 hover:text-primary py-2 border-b border-gray-100">Partner with Us</Link>
+                                    <Link onClick={() => setIsMenuOpen(false)} to="/register/pharmacy" className="text-base font-medium text-gray-700 hover:text-primary py-2 border-b border-gray-100">Partner with Us</Link>
                                     <Link onClick={() => setIsMenuOpen(false)} to="/contact" className="text-base font-medium text-gray-700 hover:text-primary py-2 border-b border-gray-100">Contact</Link>
 
                                     <div className="flex flex-col gap-3 mt-2">
-                                        <Link onClick={() => setIsMenuOpen(false)} to="/login" className="btn bg-white border border-gray-200 text-primary w-full text-center py-3">Login</Link>
-                                        <Link onClick={() => setIsMenuOpen(false)} to="/register/customer" className="btn btn-primary w-full text-center py-3">Get Started</Link>
+                                        {loading ? (
+                                            <div className="flex justify-center py-4">
+                                                <div className="h-6 w-6 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
+                                            </div>
+                                        ) : user ? (
+                                            <>
+                                                {profile?.role === 'customer' && (
+                                                    <Link onClick={() => setIsMenuOpen(false)} to="/customer/pharmacies" className="btn bg-white border border-gray-200 text-primary w-full text-center py-3">Browse Pharmacy</Link>
+                                                )}
+                                                <Link onClick={() => setIsMenuOpen(false)} to={dashboardLink} className="btn btn-primary w-full text-center py-3">Dashboard</Link>
+                                                <button onClick={() => { setIsMenuOpen(false); handleLogout(); }} className="btn bg-red-50 text-red-600 border border-red-100 w-full text-center py-3 flex items-center justify-center gap-2">
+                                                    <LogOut size={16} />
+                                                    Logout
+                                                </button>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <Link onClick={() => setIsMenuOpen(false)} to="/login" className="btn bg-white border border-gray-200 text-primary w-full text-center py-3">Login</Link>
+                                                <Link onClick={() => setIsMenuOpen(false)} to="/register/customer" className="btn btn-primary w-full text-center py-3">Get Started</Link>
+                                            </>
+                                        )}
                                     </div>
                                 </div>
                             </div>

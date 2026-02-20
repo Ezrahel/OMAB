@@ -34,10 +34,16 @@ const Footer = () => {
                     <div>
                         <h4 className="font-bold text-gray-900 mb-6">Company</h4>
                         <ul className="space-y-4">
-                            {['About Us', 'Services', 'Careers', 'Blog', 'Press'].map((item) => (
-                                <li key={item}>
-                                    <Link to={`/${item.toLowerCase().replace(' ', '-')}`} className="text-gray-600 hover:text-primary transition-colors inline-block hover:translate-x-1 duration-200">
-                                        {item}
+                            {[
+                                { name: 'About Us', path: '/about' },
+                                { name: 'Services', path: '/services' },
+                                { name: 'Careers', path: '#' },
+                                { name: 'Blog', path: '#' },
+                                { name: 'Press', path: '#' }
+                            ].map((item) => (
+                                <li key={item.name}>
+                                    <Link to={item.path} className="text-gray-600 hover:text-primary transition-colors inline-block hover:translate-x-1 duration-200">
+                                        {item.name}
                                     </Link>
                                 </li>
                             ))}
@@ -48,10 +54,16 @@ const Footer = () => {
                     <div>
                         <h4 className="font-bold text-gray-900 mb-6">Support</h4>
                         <ul className="space-y-4">
-                            {['Help Center', 'Terms of Service', 'Privacy Policy', 'Return Policy', 'Contact Us'].map((item) => (
-                                <li key={item}>
-                                    <Link to="#" className="text-gray-600 hover:text-primary transition-colors inline-block hover:translate-x-1 duration-200">
-                                        {item}
+                            {[
+                                { name: 'Help Center', path: '#' },
+                                { name: 'Terms of Service', path: '#' },
+                                { name: 'Privacy Policy', path: '#' },
+                                { name: 'Return Policy', path: '#' },
+                                { name: 'Contact Us', path: '/contact' }
+                            ].map((item) => (
+                                <li key={item.name}>
+                                    <Link to={item.path} className="text-gray-600 hover:text-primary transition-colors inline-block hover:translate-x-1 duration-200">
+                                        {item.name}
                                     </Link>
                                 </li>
                             ))}

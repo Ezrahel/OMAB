@@ -1,31 +1,46 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { useState } from 'react';
-import { Building2, FileText, MapPin, Mail, Phone, Upload, ArrowRight, Loader2 } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
+import { useState, useEffect } from 'react';
+import { Building2, FileText, MapPin, Mail, Phone, Upload, ArrowRight, Loader2, CheckCircle2, ShieldCheck, Files } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 
 const PharmacyRegister = () => {
     const navigate = useNavigate();
-    const [file, setFile] = useState(null);
+    const { signUpPharmacy, user, profile } = useAuth();
+    const [files, setFiles] = useState([]);
     const [isDragging, setIsDragging] = useState(false);
     const [loading, setLoading] = useState(false);
+    const [isSuccess, setIsSuccess] = useState(false);
+    const [error, setError] = useState(null);
     const [formData, setFormData] = useState({
         pharmacyName: '',
         licenseNumber: '',
         address: '',
         email: '',
         phone: '',
-        password: '', // Should be separate for auth, but for now we'll collect it here or add a field
-        // Wait, the UI didn't have a password field. I must add one!
+        password: '',
     });
-    // Wait, the original form didn't have password. I need to add that.
+
+    // Redirect if already logged in
+    useEffect(() => {
+        if (user && profile) {
+            if (profile.role === 'admin') {
+                navigate('/admin', { replace: true });
+            } else if (profile.role === 'pharmacy') {
+                navigate('/pharmacy', { replace: true });
+            } else {
+                navigate('/customer', { replace: true });
+            }
+        }
+    }, [user, profile, navigate]);
 
     const handleChange = (e) => {
         setFormData({ ...formData, [e.target.name]: e.target.value });
     };
 
     const handleFileChange = (e) => {
-        if (e.target.files && e.target.files[0]) {
-            validateAndSetFile(e.target.files[0]);
+        if (e.target.files) {
+            const newFiles = Array.from(e.target.files);
+            validateAndAddFiles(newFiles);
         }
     };
 
@@ -43,80 +58,86 @@ const PharmacyRegister = () => {
         e.preventDefault();
         e.stopPropagation();
         setIsDragging(false);
-        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-            validateAndSetFile(e.dataTransfer.files[0]);
+        if (e.dataTransfer.files) {
+            const droppedFiles = Array.from(e.dataTransfer.files);
+            validateAndAddFiles(droppedFiles);
         }
     };
 
-    const validateAndSetFile = (file) => {
+    const validateAndAddFiles = (newFiles) => {
         const validTypes = ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'image/jpeg', 'image/png'];
-        if (validTypes.includes(file.type)) {
-            setFile(file);
-        } else {
-            alert('Invalid file format. Please upload PDF, DOC, DOCX, JPEG, or PNG.');
+        const filtered = newFiles.filter(f => validTypes.includes(f.type));
+
+        if (filtered.length !== newFiles.length) {
+            setError('Some files were rejected. Supported formats: PDF, DOC, DOCX, JPEG, PNG.');
         }
+
+        setFiles([...files, ...filtered]);
+    };
+
+    const removeFile = (index) => {
+        setFiles(files.filter((_, i) => i !== index));
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        if (!file) {
-            alert('Please upload your credentials.');
+        if (files.length === 0) {
+            setError('Please upload your credentials (e.g. License, CAC).');
             return;
         }
         setLoading(true);
+        setError(null);
 
         try {
-            // 1. Sign up the user
-            const { data: authData, error: authError } = await supabase.auth.signUp({
-                email: formData.email,
-                password: formData.password,
-            });
-
-            if (authError) throw authError;
-            if (!authData.user) throw new Error('Registration failed.');
-
-            // 2. Upload file
-            const fileExt = file.name.split('.').pop();
-            const fileName = `${authData.user.id}_${Math.random()}.${fileExt}`;
-            const { error: uploadError, data: uploadData } = await supabase.storage
-                .from('pharmacy-docs')
-                .upload(fileName, file);
-
-            if (uploadError) throw uploadError;
-
-            // 3. Get public URL (or use path)
-            const { data: { publicUrl } } = supabase.storage
-                .from('pharmacy-docs')
-                .getPublicUrl(fileName);
-
-            // 4. Insert pharmacy record
-            const { error: dbError } = await supabase
-                .from('pharmacies')
-                .insert([
-                    {
-                        user_id: authData.user.id,
-                        name: formData.pharmacyName,
-                        license_number: formData.licenseNumber,
-                        address: formData.address,
-                        phone: formData.phone,
-                        email: formData.email,
-                        status: 'pending',
-                        documents_url: publicUrl
-                    }
-                ]);
-
-            if (dbError) throw dbError;
-
-            alert('Registration successful! Your application is pending approval.');
-            navigate('/login');
-
-        } catch (error) {
-            console.error('Error registering:', error);
-            alert(error.message || 'An error occurred during registration.');
+            await signUpPharmacy(formData.email, formData.password, formData, files);
+            setIsSuccess(true);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        } catch (err) {
+            setError(err.message || 'An error occurred during registration.');
         } finally {
             setLoading(false);
         }
     };
+
+    if (isSuccess) {
+        return (
+            <div className="min-h-screen relative flex items-center justify-center p-6 bg-gradient-to-br from-blue-50 to-cyan-50 overflow-hidden">
+                <div className="absolute top-0 left-0 w-full h-full overflow-hidden pointer-events-none">
+                    <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] bg-blue-400/20 rounded-full mix-blend-multiply filter blur-[80px]"></div>
+                    <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] bg-purple-400/20 rounded-full mix-blend-multiply filter blur-[80px]"></div>
+                </div>
+
+                <div className="relative w-full max-w-xl backdrop-blur-2xl bg-white/60 border border-white/50 shadow-2xl rounded-[2.5rem] p-8 md:p-12 text-center animate-in zoom-in-95 duration-500">
+                    <div className="w-20 h-20 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-8 shadow-inner">
+                        <CheckCircle2 size={40} />
+                    </div>
+                    <h1 className="text-3xl font-bold text-gray-900 mb-4">Application Submitted!</h1>
+                    <p className="text-gray-600 mb-8 leading-relaxed">
+                        Thank you for partnering with OMAB. Your license and documents are being reviewed by our compliance team. This typically takes <strong>24-48 hours</strong>.
+                    </p>
+                    <div className="space-y-4">
+                        <div className="bg-blue-50/50 rounded-2xl p-6 text-left border border-blue-100/50">
+                            <h4 className="font-bold text-blue-900 flex items-center gap-2 mb-2">
+                                <ShieldCheck size={18} />
+                                What's next?
+                            </h4>
+                            <ul className="text-sm text-blue-800 space-y-2">
+                                <li>• We will verify your license with the Council.</li>
+                                <li>• Check your email for status updates.</li>
+                                <li>• Once approved, you can list your products.</li>
+                            </ul>
+                        </div>
+                        <button
+                            onClick={() => navigate('/login')}
+                            className="btn btn-primary w-full py-4 rounded-xl shadow-lg hover:shadow-xl transition-all"
+                        >
+                            Return to Login
+                        </button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="min-h-screen relative flex items-center justify-center p-6 bg-gradient-to-br from-blue-50 to-cyan-50 overflow-hidden">
@@ -141,6 +162,12 @@ const PharmacyRegister = () => {
                         <h1 className="text-3xl font-bold text-primary mb-2">Partner with OMAB</h1>
                         <p className="text-gray-500">Register your pharmacy to reach millions of customers.</p>
                     </div>
+
+                    {error && (
+                        <div className="mb-4 p-3 rounded-lg bg-red-50 text-red-600 text-sm border border-red-100">
+                            {error}
+                        </div>
+                    )}
 
                     <form className="space-y-6" onSubmit={handleSubmit}>
                         <div className="grid md:grid-cols-2 gap-6">
@@ -240,7 +267,10 @@ const PharmacyRegister = () => {
                         </div>
 
                         <div className="space-y-2">
-                            <label className="text-sm font-semibold text-gray-700 ml-1">Upload Credentials</label>
+                            <label className="text-sm font-semibold text-gray-700 ml-1 flex items-center gap-2">
+                                Upload Credentials
+                                <span className="text-xs font-normal text-gray-400">(License, CAC, etc.)</span>
+                            </label>
                             <div
                                 className={`border-2 border-dashed rounded-2xl p-8 text-center transition-all cursor-pointer group relative ${isDragging ? 'border-primary bg-blue-50/50' : 'border-gray-300/60 bg-white/30 hover:bg-white/50 hover:border-primary/50'}`}
                                 onDragEnter={handleDrag}
@@ -253,19 +283,27 @@ const PharmacyRegister = () => {
                                     className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                                     onChange={handleFileChange}
                                     accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+                                    multiple
                                 />
                                 <div className="w-12 h-12 bg-blue-50 text-primary rounded-full flex items-center justify-center mx-auto mb-3 group-hover:scale-110 transition-transform">
-                                    {file ? <FileText size={20} /> : <Upload size={20} />}
+                                    {files.length > 0 ? <Files size={20} /> : <Upload size={20} />}
                                 </div>
-                                {file ? (
-                                    <div>
-                                        <p className="font-bold text-gray-800">{file.name}</p>
-                                        <p className="text-sm text-green-600 mt-1">File selected successfully</p>
+                                {files.length > 0 ? (
+                                    <div className="space-y-2">
+                                        <p className="font-bold text-gray-800">{files.length} document(s) selected</p>
+                                        <div className="flex flex-wrap justify-center gap-2">
+                                            {files.map((f, i) => (
+                                                <div key={i} className="flex items-center gap-1 bg-blue-100/50 px-2 py-1 rounded-md text-xs font-medium text-blue-700">
+                                                    <span className="truncate max-w-[100px]">{f.name}</span>
+                                                    <button type="button" onClick={(e) => { e.preventDefault(); removeFile(i); }} className="hover:text-red-500 font-bold ml-1">×</button>
+                                                </div>
+                                            ))}
+                                        </div>
                                     </div>
                                 ) : (
                                     <>
-                                        <p className="text-gray-500 text-sm">Drag and drop your Pharmacist License & CAC Documents</p>
-                                        <p className="text-xs text-gray-400 mt-2">Support: PDF, DOC, JPG, PNG</p>
+                                        <p className="text-gray-500 text-sm font-medium">Drag and drop your Pharmacist License & CAC Documents</p>
+                                        <p className="text-xs text-gray-400 mt-2 italic">Supports: PDF, DOC, JPG, PNG</p>
                                     </>
                                 )}
                             </div>

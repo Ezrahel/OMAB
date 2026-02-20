@@ -1,16 +1,20 @@
 import { useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
-import { LayoutDashboard, ShoppingBag, FileText, Settings, LogOut, Package, Menu, X } from 'lucide-react';
+import { LayoutDashboard, ShoppingBag, FileText, Settings, LogOut, Package, Menu, X, Briefcase } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 
 const DashboardLayout = ({ userType = 'customer' }) => {
     const location = useLocation();
     const [sidebarOpen, setSidebarOpen] = useState(false);
+    const { user, profile, signOut } = useAuth();
 
     const customerLinks = [
         { name: 'Overview', path: '/customer', icon: LayoutDashboard },
-        { name: 'Browse Medicines', path: '/customer/browse', icon: ShoppingBag },
+        { name: 'Browse Pharmacy', path: '/customer/pharmacies', icon: ShoppingBag },
+        { name: 'Wholesale', path: '/customer/wholesale', icon: Briefcase },
         { name: 'My Orders', path: '/customer/orders', icon: Package },
         { name: 'Prescriptions', path: '/customer/prescriptions', icon: FileText },
+        { name: 'Settings', path: '/customer/settings', icon: Settings },
     ];
 
     const pharmacyLinks = [
@@ -22,6 +26,18 @@ const DashboardLayout = ({ userType = 'customer' }) => {
 
     const links = userType === 'customer' ? customerLinks : pharmacyLinks;
     const closeSidebar = () => setSidebarOpen(false);
+
+    const handleSignOut = async () => {
+        try {
+            await signOut();
+        } catch (error) {
+            console.error('Logout error:', error);
+        }
+    };
+
+    const userInitials = profile?.full_name
+        ? profile.full_name.split(' ').map(n => n[0]).join('').toUpperCase()
+        : profile?.username ? profile.username.substring(0, 2).toUpperCase() : (user?.email ? user.email[0].toUpperCase() : 'U');
 
     return (
         <div className="flex min-h-screen pt-4 px-2 sm:px-4 pb-4 gap-2 sm:gap-4 max-w-[1600px] mx-auto">
@@ -49,11 +65,14 @@ const DashboardLayout = ({ userType = 'customer' }) => {
                 </button>
 
                 <div className="flex items-center gap-2 text-primary mb-10">
-                    <img src="/omab_logo.jpg" alt="OMAB" className="w-9 h-9 object-contain rounded-lg" />
-                    <span className="font-bold text-lg text-gray-800">OMAB {userType === 'customer' ? 'Customer' : 'Partner'}</span>
+                    <img src="/omab_logo.jpg" alt="OMAB" className="w-9 h-9 object-contain rounded-lg shadow-sm" />
+                    <div className="flex flex-col">
+                        <span className="font-bold text-lg text-gray-800 leading-tight">OMAB Pharma</span>
+                        <span className="text-[10px] uppercase tracking-widest text-primary font-bold">{userType} Portal</span>
+                    </div>
                 </div>
 
-                <nav className="flex-1 space-y-2 overflow-y-auto">
+                <nav className="flex-1 space-y-2 overflow-y-auto pr-2 custom-scrollbar">
                     {links.map((link) => {
                         const Icon = link.icon;
                         const isActive = location.pathname === link.path;
@@ -65,7 +84,7 @@ const DashboardLayout = ({ userType = 'customer' }) => {
                                 onClick={closeSidebar}
                                 className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all no-underline ${isActive
                                     ? 'bg-primary text-white shadow-lg shadow-blue-500/30'
-                                    : 'text-gray-600 hover:bg-white/50 hover:text-primary'
+                                    : 'text-gray-600 hover:bg-white/50 hover:text-primary hover:translate-x-1'
                                     }`}
                             >
                                 <Icon size={20} />
@@ -75,9 +94,12 @@ const DashboardLayout = ({ userType = 'customer' }) => {
                     })}
                 </nav>
 
-                <button className="flex items-center gap-3 px-4 py-3 text-red-500 font-medium hover:bg-red-50 rounded-xl transition-colors mt-auto">
-                    <LogOut size={20} />
-                    <span>Sign Out</span>
+                <button
+                    onClick={handleSignOut}
+                    className="flex items-center gap-3 px-4 py-3 text-red-500 font-bold hover:bg-red-50 rounded-xl transition-all mt-auto group"
+                >
+                    <LogOut size={20} className="group-hover:translate-x-1 transition-transform" />
+                    <span>Logout</span>
                 </button>
             </aside>
 
@@ -92,13 +114,24 @@ const DashboardLayout = ({ userType = 'customer' }) => {
                         >
                             <Menu size={24} />
                         </button>
-                        <h1 className="text-xl sm:text-2xl font-bold text-gray-800">
-                            {links.find(l => l.path === location.pathname)?.name || 'Dashboard'}
-                        </h1>
+                        <div>
+                            <p className="text-xs text-gray-400 font-medium mb-1 uppercase tracking-wider">Dashboard</p>
+                            <h1 className="text-xl sm:text-2xl font-bold text-gray-800">
+                                {links.find(l => l.path === location.pathname)?.name || 'Welcome Back'}
+                            </h1>
+                        </div>
                     </div>
                     <div className="flex items-center gap-4 w-full sm:w-auto justify-end">
-                        <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-primary font-bold">
-                            {userType === 'customer' ? 'JD' : 'rx'}
+                        <div className="text-right hidden sm:block">
+                            <p className="text-sm font-bold text-gray-800">
+                                {profile?.username || profile?.full_name || profile?.name || user?.email || 'User'}
+                            </p>
+                            <p className="text-[10px] text-gray-400 font-medium uppercase">{profile?.role || 'Customer'}</p>
+                        </div>
+                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-500 to-primary flex items-center justify-center text-white font-bold shadow-lg shadow-blue-200 ring-4 ring-white overflow-hidden">
+                            {profile?.avatar_url ? (
+                                <img src={profile.avatar_url} alt="Avatar" className="w-full h-full object-cover" />
+                            ) : userInitials}
                         </div>
                     </div>
                 </header>

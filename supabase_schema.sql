@@ -1,33 +1,31 @@
--- Create a table for public profiles (optional but good practice)
-create table profiles (
-  id uuid references auth.users not null,
-  updated_at timestamp with time zone,
+-- Enable Row Level Security
+alter table if exists profiles enable row level security;
+alter table if exists pharmacies enable row level security;
+alter table if exists products enable row level security;
+alter table if exists pharmacy_inventory enable row level security;
+alter table if exists orders enable row level security;
+alter table if exists order_items enable row level security;
+alter table if exists prescriptions enable row level security;
+alter table if exists notifications enable row level security;
+
+-- 1. Profiles Table
+create table if not exists profiles (
+  id uuid references auth.users not null primary key,
+  updated_at timestamp with time zone default timezone('utc'::text, now()),
   username text unique,
   full_name text,
   avatar_url text,
-  website text,
-
-  primary key (id),
-  unique(username),
+  role text default 'customer' check (role in ('customer', 'pharmacy', 'admin')),
+  referral_code text unique,
+  referred_by uuid references profiles(id),
   constraint username_length check (char_length(username) >= 3)
 );
 
-alter table profiles enable row level security;
+create policy "Public profiles are viewable by everyone" on profiles for select using (true);
+create policy "Users can update own profile" on profiles for update using (auth.uid() = id);
 
-create policy "Public profiles are viewable by everyone."
-  on profiles for select
-  using ( true );
-
-create policy "Users can insert their own profile."
-  on profiles for insert
-  with check ( auth.uid() = id );
-
-create policy "Users can update own profile."
-  on profiles for update
-  using ( auth.uid() = id );
-
--- Create a table for pharmacies
-create table pharmacies (
+-- 2. Pharmacies Table
+create table if not exists pharmacies (
   id uuid default uuid_generate_v4() primary key,
   user_id uuid references auth.users not null,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null,
@@ -40,37 +38,126 @@ create table pharmacies (
   documents_url text
 );
 
-alter table pharmacies enable row level security;
+create policy "Pharmacies viewable by everyone" on pharmacies for select using (true);
+create policy "Users can manage their own pharmacy profile" on pharmacies for all using (auth.uid() = user_id);
 
--- Policies for pharmacies
-create policy "Pharmacies can view their own data"
-  on pharmacies for select
-  using ( auth.uid() = user_id );
+-- 3. Products Table (Global Catalog)
+create table if not exists products (
+  id uuid default uuid_generate_v4() primary key,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  name text not null,
+  generic_name text,
+  brand_name text,
+  category text,
+  description text,
+  image_url text,
+  dosage_form text,
+  strength text,
+  requires_prescription boolean default false,
+  type text default 'otc' check (type in ('otc', 'pom')),
+  is_bulk_available boolean default false,
+  bulk_price decimal(12,2),
+  bulk_min_quantity int default 10,
+  unique(name)
+);
 
-create policy "Pharmacies can insert their own data"
-  on pharmacies for insert
-  with check ( auth.uid() = user_id );
-  
--- Allow admins to view all pharmacies (we will define a function or use service role in backend, 
--- but for client side RLS and simplicity let's assume a 'super_admin' role check or similar if we were using custom claims.
--- For now, let's allow read access to all for the admin dashboard if the user has a specific email or metadata)
--- A simpler approach for this demo:
-create policy "Admins can view all pharmacies"
-  on pharmacies for select
-  using ( true ); -- In a real app, restrict this!
+create policy "Products are viewable by everyone" on products for select using (true);
 
-create policy "Admins can update pharmacies"
-  on pharmacies for update
-  using ( true ); -- In a real app, restrict this!
+-- 4. Pharmacy Inventory
+create table if not exists pharmacy_inventory (
+  id uuid default uuid_generate_v4() primary key,
+  pharmacy_id uuid references pharmacies(id) on delete cascade not null,
+  product_id uuid references products(id) on delete cascade not null,
+  stock_level int default 0,
+  price decimal(12,2) not null,
+  is_available boolean default true,
+  updated_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  unique(pharmacy_id, product_id)
+);
 
--- Storage bucket for pharmacy-docs
-insert into storage.buckets (id, name, public)
-values ('pharmacy-docs', 'pharmacy-docs', true);
+create policy "Inventory viewable by everyone" on pharmacy_inventory for select using (true);
+create policy "Pharmacies manage own inventory" on pharmacy_inventory for all 
+  using (auth.uid() in (select user_id from pharmacies where id = pharmacy_id));
 
-create policy "Pharmacy Docs are publicly accessible"
-  on storage.objects for select
-  using ( bucket_id = 'pharmacy-docs' );
+-- 5. Orders Table
+create table if not exists orders (
+  id uuid default uuid_generate_v4() primary key,
+  customer_id uuid references profiles(id) not null,
+  pharmacy_id uuid references pharmacies(id) not null,
+  total_amount decimal(12,2) not null,
+  status text default 'pending' check (status in ('pending', 'processing', 'dispatched', 'delivered', 'cancelled')),
+  payment_status text default 'unpaid' check (payment_status in ('unpaid', 'paid', 'refunded')),
+  shipping_address text not null,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
 
-create policy "Anyone can upload pharmacy docs"
-  on storage.objects for insert
-  with check ( bucket_id = 'pharmacy-docs' );
+create policy "Users view own orders" on orders for select 
+  using (auth.uid() = customer_id OR auth.uid() in (select user_id from pharmacies where id = pharmacy_id));
+create policy "Customers place orders" on orders for insert with check (auth.uid() = customer_id);
+
+-- 6. Order Items
+create table if not exists order_items (
+  id uuid default uuid_generate_v4() primary key,
+  order_id uuid references orders(id) on delete cascade not null,
+  product_id uuid references products(id) not null,
+  quantity int not null,
+  unit_price decimal(12,2) not null
+);
+
+create policy "Order items viewable by participants" on order_items for select 
+  using (exists (select 1 from orders where id = order_id AND (customer_id = auth.uid() OR pharmacy_id in (select id from pharmacies where user_id = auth.uid()))));
+
+-- 7. Prescriptions
+create table if not exists prescriptions (
+  id uuid default uuid_generate_v4() primary key,
+  customer_id uuid references profiles(id) not null,
+  image_url text not null,
+  status text default 'pending' check (status in ('pending', 'verified', 'rejected')),
+  notes text,
+  verified_by uuid references profiles(id),
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+create policy "Users manage own prescriptions" on prescriptions for all using (auth.uid() = customer_id);
+
+-- 8. Notifications
+create table if not exists notifications (
+  id uuid default uuid_generate_v4() primary key,
+  user_id uuid references auth.users not null,
+  title text not null,
+  message text not null,
+  type text,
+  is_read boolean default false,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+create policy "Users manage own notifications" on notifications for all using (auth.uid() = user_id);
+
+-- 9. Storage & Triggers
+insert into storage.buckets (id, name, public) 
+values ('prescriptions', 'prescriptions', false), ('product-images', 'product-images', true), ('profiles', 'profiles', true)
+on conflict (id) do nothing;
+
+-- Storage Policies for Profiles (Avatars)
+create policy "Avatar images are publicly viewable" on storage.objects for select using (bucket_id = 'profiles');
+create policy "Users can upload their own avatar" on storage.objects for insert with check (bucket_id = 'profiles' AND (storage.foldername(name))[1] = auth.uid()::text);
+create policy "Users can update their own avatar" on storage.objects for update using (bucket_id = 'profiles' AND (storage.foldername(name))[1] = auth.uid()::text);
+
+create or replace function public.handle_new_user()
+returns trigger as $$
+begin
+  insert into public.profiles (id, full_name, role, referral_code)
+  values (
+    new.id, 
+    new.raw_user_meta_data->>'full_name', 
+    coalesce(new.raw_user_meta_data->>'role', 'customer'),
+    upper(substring(md5(random()::text) from 1 for 8))
+  );
+  return new;
+end;
+$$ language plpgsql security definer;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute procedure public.handle_new_user();

@@ -111,15 +111,21 @@ const Pharmacies = () => {
                                         </td>
                                         <td className="px-6 py-4">
                                             {pharmacy.documents_url ? (
-                                                <a
-                                                    href={pharmacy.documents_url}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 hover:text-blue-800 text-xs font-semibold transition-colors"
-                                                >
-                                                    <FileText size={14} />
-                                                    View
-                                                </a>
+                                                <div className="flex flex-wrap gap-2">
+                                                    {pharmacy.documents_url.split(',').map((url, index) => (
+                                                        <a
+                                                            key={index}
+                                                            href={url}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 hover:text-blue-800 text-xs font-semibold transition-colors"
+                                                            title={`Document ${index + 1}`}
+                                                        >
+                                                            <FileText size={14} />
+                                                            Doc {index + 1}
+                                                        </a>
+                                                    ))}
+                                                </div>
                                             ) : (
                                                 <span className="text-xs text-gray-400 italic">No file</span>
                                             )}
