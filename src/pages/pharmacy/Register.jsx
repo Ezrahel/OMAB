@@ -117,18 +117,28 @@ const PharmacyRegister = () => {
                         <CheckCircle2 size={40} />
                     </div>
                     <h1 className="text-3xl font-bold text-gray-900 mb-4">Application Submitted!</h1>
-                    <p className="text-gray-600 mb-8 leading-relaxed">
-                        Thank you for partnering with OMAB. Your license and documents are being reviewed by our compliance team. This typically takes <strong>24-48 hours</strong>.
+                    <p className="text-gray-600 mb-4 leading-relaxed">
+                        Thank you for partnering with OMAB! We've sent a confirmation link to
                     </p>
+                    <p className="text-primary font-bold text-lg mb-6">{formData.email}</p>
                     <div className="space-y-4">
-                        <div className="bg-blue-50/50 rounded-2xl p-6 text-left border border-blue-100/50">
-                            <h4 className="font-bold text-blue-900 flex items-center gap-2 mb-2">
+                        <div className="bg-amber-50/60 rounded-2xl p-5 text-left border border-amber-100/50">
+                            <h4 className="font-bold text-amber-900 flex items-center gap-2 mb-3 text-sm">
+                                📬 First, confirm your email
+                            </h4>
+                            <p className="text-sm text-amber-800">
+                                Open your inbox, find the email from <strong>OMAB Pharmaceuticals</strong>, and click <strong>"Confirm My Email"</strong> to activate your account.
+                            </p>
+                            <p className="text-xs text-amber-600 mt-2">Check your spam folder if you don't see it within a few minutes.</p>
+                        </div>
+                        <div className="bg-blue-50/50 rounded-2xl p-5 text-left border border-blue-100/50">
+                            <h4 className="font-bold text-blue-900 flex items-center gap-2 mb-2 text-sm">
                                 <ShieldCheck size={18} />
-                                What's next?
+                                Then, we'll review your documents
                             </h4>
                             <ul className="text-sm text-blue-800 space-y-2">
-                                <li>• We will verify your license with the Council.</li>
-                                <li>• Check your email for status updates.</li>
+                                <li>• We will verify your license with the Pharmacy Council.</li>
+                                <li>• Review typically takes <strong>24-48 hours</strong>.</li>
                                 <li>• Once approved, you can list your products.</li>
                             </ul>
                         </div>
