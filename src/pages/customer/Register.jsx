@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { User, Mail, Lock, ArrowRight, Loader2 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import PasswordInput, { isPasswordValid } from '../../components/PasswordInput';
 
 const CustomerRegister = () => {
     const navigate = useNavigate();
@@ -33,6 +34,10 @@ const CustomerRegister = () => {
 
     const handleSignup = async (e) => {
         e.preventDefault();
+        if (!isPasswordValid(formData.password)) {
+            setError('Please meet all password requirements before continuing.');
+            return;
+        }
         setLoading(true);
         setError(null);
 
@@ -107,21 +112,13 @@ const CustomerRegister = () => {
                             </div>
                         </div>
 
-                        <div className="space-y-2">
-                            <label className="text-sm font-semibold text-gray-700 ml-1">Password</label>
-                            <div className="relative group">
-                                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-primary transition-colors" size={20} />
-                                <input
-                                    type="password"
-                                    name="password"
-                                    onChange={handleChange}
-                                    required
-                                    minLength="6"
-                                    className="w-full bg-white/50 border border-white/60 focus:border-primary/50 focus:ring-4 focus:ring-blue-100 rounded-2xl py-3 pl-12 pr-4 outline-none backdrop-blur-sm transition-all shadow-sm group-hover:bg-white/70"
-                                    placeholder="••••••••"
-                                />
-                            </div>
-                        </div>
+                        <PasswordInput
+                            label="Password"
+                            value={formData.password}
+                            onChange={handleChange}
+                            name="password"
+                            showStrength={true}
+                        />
 
                         <button
                             type="submit"

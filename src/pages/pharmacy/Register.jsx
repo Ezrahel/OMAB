@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { Building2, FileText, MapPin, Mail, Phone, Upload, ArrowRight, Loader2, CheckCircle2, ShieldCheck, Files } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import PasswordInput, { isPasswordValid } from '../../components/PasswordInput';
 
 const PharmacyRegister = () => {
     const navigate = useNavigate();
@@ -83,6 +84,10 @@ const PharmacyRegister = () => {
         e.preventDefault();
         if (files.length === 0) {
             setError('Please upload your credentials (e.g. License, CAC).');
+            return;
+        }
+        if (!isPasswordValid(formData.password)) {
+            setError('Please meet all password requirements before continuing.');
             return;
         }
         setLoading(true);
@@ -247,24 +252,14 @@ const PharmacyRegister = () => {
                             </div>
                         </div>
 
-                        {/* Password Field - Added */}
-                        <div className="space-y-2">
-                            <label className="text-sm font-semibold text-gray-700 ml-1">Create Password</label>
-                            <div className="relative group">
-                                <div className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-primary transition-colors">
-                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-                                </div>
-                                <input
-                                    type="password"
-                                    name="password"
-                                    onChange={handleChange}
-                                    required
-                                    minLength="6"
-                                    className="w-full bg-white/50 border border-white/60 focus:border-primary/50 focus:ring-4 focus:ring-blue-100 rounded-2xl py-3 pl-12 pr-4 outline-none backdrop-blur-sm transition-all shadow-sm group-hover:bg-white/70"
-                                    placeholder="••••••••"
-                                />
-                            </div>
-                        </div>
+                        {/* Password Field */}
+                        <PasswordInput
+                            label="Create Password"
+                            value={formData.password}
+                            onChange={handleChange}
+                            name="password"
+                            showStrength={true}
+                        />
 
                         <div className="space-y-2">
                             <label className="text-sm font-semibold text-gray-700 ml-1 flex items-center gap-2">

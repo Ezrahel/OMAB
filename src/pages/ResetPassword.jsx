@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Lock, ArrowRight, Loader2, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import PasswordInput, { isPasswordValid } from '../components/PasswordInput';
 
 const ResetPassword = () => {
     const navigate = useNavigate();
@@ -16,6 +17,10 @@ const ResetPassword = () => {
         e.preventDefault();
         if (password !== confirmPassword) {
             setError("Passwords do not match");
+            return;
+        }
+        if (!isPasswordValid(password)) {
+            setError('Please meet all password requirements before continuing.');
             return;
         }
 
@@ -75,37 +80,21 @@ const ResetPassword = () => {
                                 </div>
                             )}
 
-                            <div className="space-y-2">
-                                <label className="text-sm font-semibold text-gray-700 ml-1">New Password</label>
-                                <div className="relative group">
-                                    <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-primary transition-colors" size={20} />
-                                    <input
-                                        type="password"
-                                        value={password}
-                                        onChange={(e) => setPassword(e.target.value)}
-                                        className="w-full bg-white/50 border border-white/60 focus:border-primary/50 focus:ring-4 focus:ring-blue-100 rounded-2xl py-3 pl-12 pr-4 outline-none backdrop-blur-sm transition-all shadow-sm"
-                                        placeholder="••••••••"
-                                        required
-                                        minLength="6"
-                                    />
-                                </div>
-                            </div>
+                            <PasswordInput
+                                label="New Password"
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                showStrength={true}
+                                name="new-password"
+                            />
 
-                            <div className="space-y-2">
-                                <label className="text-sm font-semibold text-gray-700 ml-1">Confirm New Password</label>
-                                <div className="relative group">
-                                    <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 group-focus-within:text-primary transition-colors" size={20} />
-                                    <input
-                                        type="password"
-                                        value={confirmPassword}
-                                        onChange={(e) => setConfirmPassword(e.target.value)}
-                                        className="w-full bg-white/50 border border-white/60 focus:border-primary/50 focus:ring-4 focus:ring-blue-100 rounded-2xl py-3 pl-12 pr-4 outline-none backdrop-blur-sm transition-all shadow-sm"
-                                        placeholder="••••••••"
-                                        required
-                                        minLength="6"
-                                    />
-                                </div>
-                            </div>
+                            <PasswordInput
+                                label="Confirm New Password"
+                                value={confirmPassword}
+                                onChange={(e) => setConfirmPassword(e.target.value)}
+                                showStrength={false}
+                                name="confirm-password"
+                            />
 
                             <button
                                 type="submit"

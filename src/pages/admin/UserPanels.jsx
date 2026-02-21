@@ -17,6 +17,7 @@ import {
     Check
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import PasswordInput, { isPasswordValid } from '../../components/PasswordInput';
 
 const UserPanels = () => {
     const [loading, setLoading] = useState(true);
@@ -399,17 +400,13 @@ const UserPanels = () => {
 
                             <div className="space-y-1.5">
                                 <label className="block text-sm font-semibold text-gray-700 ml-1">Temporary Password</label>
-                                <div className="relative">
-                                    <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-                                    <input
-                                        type="password"
-                                        required
-                                        value={newAdmin.password}
-                                        onChange={(e) => setNewAdmin({ ...newAdmin, password: e.target.value })}
-                                        className="w-full pl-11 pr-4 py-3 rounded-2xl bg-gray-50 border border-transparent focus:border-primary/30 focus:bg-white focus:ring-4 focus:ring-blue-100 outline-none transition-all shadow-sm"
-                                        placeholder="••••••••"
-                                    />
-                                </div>
+                                <PasswordInput
+                                    value={newAdmin.password}
+                                    onChange={(e) => setNewAdmin({ ...newAdmin, password: e.target.value })}
+                                    showStrength={true}
+                                    name="admin-password"
+                                    inputClassName="w-full pl-11 pr-12 py-3 rounded-2xl bg-gray-50 border border-transparent focus:border-primary/30 focus:bg-white focus:ring-4 focus:ring-blue-100 outline-none transition-all shadow-sm"
+                                />
                             </div>
 
                             <div className="pt-4 flex gap-3">
