@@ -16,8 +16,12 @@ const Products = () => {
         brand_name: '',
         dosage_form: '',
         strength: '',
-        requires_prescription: false
+        requires_prescription: false,
+        target_age: 'All',
+        indications: '' // Store as string in form
     });
+
+    const categories = ['Antimalarial', 'Antibiotics', 'Analgesics', 'Supplements', 'Pediatrics', 'Chronic Care', 'Diabetes', 'Hypertension', 'First Aid', 'Vitamins'];
 
     useEffect(() => {
         fetchProducts();
@@ -44,18 +48,28 @@ const Products = () => {
         e.preventDefault();
         setActionLoading(true);
         try {
+            // Convert indications string to array
+            const indicationsArray = formData.indications 
+                ? formData.indications.split(',').map(s => s.trim()).filter(s => s !== '')
+                : [];
+
+            const submitData = {
+                ...formData,
+                indications: indicationsArray
+            };
+
             if (currentProduct) {
                 // Update
                 const { error } = await supabase
                     .from('products')
-                    .update(formData)
+                    .update(submitData)
                     .eq('id', currentProduct.id);
                 if (error) throw error;
             } else {
                 // Create
                 const { error } = await supabase
                     .from('products')
-                    .insert([formData]);
+                    .insert([submitData]);
                 if (error) throw error;
             }
 
@@ -94,7 +108,9 @@ const Products = () => {
             brand_name: product.brand_name || '',
             dosage_form: product.dosage_form || '',
             strength: product.strength || '',
-            requires_prescription: product.requires_prescription || false
+            requires_prescription: product.requires_prescription || false,
+            target_age: product.target_age || 'All',
+            indications: product.indications ? product.indications.join(', ') : ''
         });
         setIsFormOpen(true);
     };
@@ -108,7 +124,9 @@ const Products = () => {
             brand_name: '',
             dosage_form: '',
             strength: '',
-            requires_prescription: false
+            requires_prescription: false,
+            target_age: 'All',
+            indications: ''
         });
     };
 
@@ -148,8 +166,9 @@ const Products = () => {
                 </div>
             </div>
 
-            <div className="glass-card overflow-hidden">
-                <div className="overflow-x-auto">
+            <div className="glass-card overflow-hidden border-none shadow-none">
+                {/* Desktop Product Table */}
+                <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left">
                         <thead>
                             <tr className="bg-gray-50/50 border-b border-gray-100">
@@ -161,58 +180,117 @@ const Products = () => {
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100">
-                            {filteredProducts.map((product) => (
-                                <tr key={product.id} className="hover:bg-blue-50/30 transition-colors">
-                                    <td className="px-6 py-4">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center text-blue-600">
-                                                <Package size={20} />
+                            {filteredProducts.length === 0 ? (
+                                <tr>
+                                    <td colSpan="5" className="px-6 py-12 text-center text-gray-400 italic">No products found in the catalog.</td>
+                                </tr>
+                            ) : (
+                                filteredProducts.map((product) => (
+                                    <tr key={product.id} className="hover:bg-blue-50/30 transition-colors">
+                                        <td className="px-6 py-4">
+                                            <div className="flex items-center gap-3">
+                                                <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center text-blue-600">
+                                                    <Package size={20} />
+                                                </div>
+                                                <div>
+                                                    <h4 className="font-semibold text-gray-900">{product.name}</h4>
+                                                    {product.requires_prescription && (
+                                                        <span className="text-[10px] text-red-500 font-bold border border-red-200 px-1 rounded bg-red-50">RX ONLY</span>
+                                                    )}
+                                                </div>
                                             </div>
-                                            <div>
-                                                <h4 className="font-semibold text-gray-900">{product.name}</h4>
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            <div className="text-sm">
+                                                <div className="text-gray-900">{product.brand_name || '-'}</div>
+                                                <div className="text-gray-500 text-xs italic">{product.generic_name || '-'}</div>
+                                            </div>
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            <div className="flex flex-col gap-1">
+                                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white border border-gray-100 text-gray-600 text-[10px] font-bold w-fit">
+                                                    <Tag size={12} /> {product.category}
+                                                </span>
+                                                {product.target_age && product.target_age !== 'All' && (
+                                                    <span className="text-[9px] font-black text-primary uppercase ml-1">Target: {product.target_age}</span>
+                                                )}
+                                            </div>
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            <div className="text-xs text-gray-500">
+                                                <span className="font-medium text-gray-700">{product.strength}</span> • {product.dosage_form}
+                                            </div>
+                                        </td>
+                                        <td className="px-6 py-4 text-right">
+                                            <div className="flex items-center justify-end gap-2">
+                                                <button onClick={() => openEdit(product)} className="p-2 text-gray-400 hover:text-blue-500 transition-colors">
+                                                    <Edit size={16} />
+                                                </button>
+                                                <button onClick={() => handleDelete(product.id)} className="p-2 text-gray-400 hover:text-red-500 transition-colors">
+                                                    <Trash size={16} />
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+
+                {/* Mobile Product Card View */}
+                <div className="md:hidden divide-y divide-gray-100">
+                    {filteredProducts.length === 0 ? (
+                        <div className="p-12 text-center text-gray-400 italic">No products found.</div>
+                    ) : (
+                        filteredProducts.map((product) => (
+                            <div key={product.id} className="p-5 bg-white space-y-4">
+                                <div className="flex justify-between items-start">
+                                    <div className="flex gap-4">
+                                        <div className="w-12 h-12 rounded-2xl bg-blue-50 flex items-center justify-center text-blue-600 border border-blue-100">
+                                            <Package size={24} />
+                                        </div>
+                                        <div>
+                                            <h4 className="font-bold text-gray-900 leading-tight">{product.name}</h4>
+                                            <div className="flex flex-wrap gap-2 mt-1">
+                                                <span className="text-[10px] font-bold text-gray-500 italic">{product.generic_name}</span>
                                                 {product.requires_prescription && (
-                                                    <span className="text-[10px] text-red-500 font-bold border border-red-200 px-1 rounded bg-red-50">RX ONLY</span>
+                                                    <span className="text-[9px] text-red-500 font-black border border-red-100 px-1.5 rounded-md bg-red-50">RX</span>
                                                 )}
                                             </div>
                                         </div>
-                                    </td>
-                                    <td className="px-6 py-4">
-                                        <div className="text-sm">
-                                            <div className="text-gray-900">{product.brand_name || '-'}</div>
-                                            <div className="text-gray-500 text-xs italic">{product.generic_name || '-'}</div>
-                                        </div>
-                                    </td>
-                                    <td className="px-6 py-4">
-                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white border border-gray-100 text-gray-600 text-[10px] font-bold">
-                                            <Tag size={12} /> {product.category}
+                                    </div>
+                                    <div className="flex gap-1">
+                                        <button onClick={() => openEdit(product)} className="p-2 text-gray-400 hover:text-blue-500">
+                                            <Edit size={18} />
+                                        </button>
+                                        <button onClick={() => handleDelete(product.id)} className="p-2 text-gray-400 hover:text-red-500">
+                                            <Trash size={18} />
+                                        </button>
+                                    </div>
+                                </div>
+                                
+                                <div className="flex flex-wrap gap-2">
+                                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-gray-50 border border-gray-100 text-gray-600 text-[10px] font-bold">
+                                        <Tag size={10} /> {product.category}
+                                    </span>
+                                    {product.target_age && product.target_age !== 'All' && (
+                                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-blue-50 border border-blue-100 text-primary text-[10px] font-black uppercase">
+                                            {product.target_age}
                                         </span>
-                                    </td>
-                                    <td className="px-6 py-4">
-                                        <div className="text-xs text-gray-500">
-                                            <span className="font-medium text-gray-700">{product.strength}</span> • {product.dosage_form}
-                                        </div>
-                                    </td>
-                                    <td className="px-6 py-4 text-right">
-                                        <div className="flex items-center justify-end gap-2">
-                                            <button onClick={() => openEdit(product)} className="p-2 text-gray-400 hover:text-blue-500 transition-colors">
-                                                <Edit size={16} />
-                                            </button>
-                                            <button onClick={() => handleDelete(product.id)} className="p-2 text-gray-400 hover:text-red-500 transition-colors">
-                                                <Trash size={16} />
-                                            </button>
-                                        </div>
-                                    </td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
+                                    )}
+                                    <span className="text-[10px] text-gray-400 font-medium px-2 py-1">{product.strength} • {product.dosage_form}</span>
+                                </div>
+                            </div>
+                        ))
+                    )}
                 </div>
             </div>
 
             {isFormOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
                     <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setIsFormOpen(false)}></div>
-                    <div className="bg-white rounded-[2rem] shadow-2xl w-full max-w-2xl p-8 relative z-10 animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
+                    <div className="bg-white rounded-[2rem] shadow-2xl w-full max-w-2xl p-8 relative z-10 animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto custom-scrollbar">
                         <h3 className="text-2xl font-bold text-gray-900 mb-6 flex items-center gap-2">
                             {currentProduct ? <Edit className="text-primary" /> : <Plus className="text-primary" />}
                             {currentProduct ? 'Edit Product' : 'Add New Product'}
@@ -222,6 +300,10 @@ const Products = () => {
                                 <div className="md:col-span-2">
                                     <label className="text-xs font-bold text-gray-400 uppercase ml-1">Product Name</label>
                                     <input type="text" required value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:border-primary outline-none text-sm" placeholder="e.g. Panadol Extra" />
+                                </div>
+                                <div className="md:col-span-2">
+                                    <label className="text-xs font-bold text-gray-400 uppercase ml-1">Symptoms / Indications (Comma-separated)</label>
+                                    <input type="text" value={formData.indications} onChange={(e) => setFormData({ ...formData, indications: e.target.value })} className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:border-primary outline-none text-sm font-bold" placeholder="e.g. Fever, Infection, Pain" />
                                 </div>
                                 <div>
                                     <label className="text-xs font-bold text-gray-400 uppercase ml-1">Generic Name</label>
@@ -233,14 +315,20 @@ const Products = () => {
                                 </div>
                                 <div>
                                     <label className="text-xs font-bold text-gray-400 uppercase ml-1">Category</label>
-                                    <select required value={formData.category} onChange={(e) => setFormData({ ...formData, category: e.target.value })} className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:border-primary outline-none text-sm">
+                                    <select required value={formData.category} onChange={(e) => setFormData({ ...formData, category: e.target.value })} className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:border-primary outline-none text-sm font-bold">
                                         <option value="">Select Category</option>
-                                        <option value="Antimalarial">Antimalarial</option>
-                                        <option value="Antibiotics">Antibiotics</option>
-                                        <option value="Analgesics">Analgesics</option>
-                                        <option value="Supplements">Supplements</option>
-                                        <option value="Vitamins">Vitamins</option>
-                                        <option value="First Aid">First Aid</option>
+                                        {categories.map(cat => (
+                                            <option key={cat} value={cat}>{cat}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="text-xs font-bold text-gray-400 uppercase ml-1">Target Age Group</label>
+                                    <select required value={formData.target_age} onChange={(e) => setFormData({ ...formData, target_age: e.target.value })} className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:border-primary outline-none text-sm font-bold">
+                                        <option value="All">All Ages</option>
+                                        <option value="Children">Children</option>
+                                        <option value="Adult">Adult</option>
+                                        <option value="Senior">Senior</option>
                                     </select>
                                 </div>
                                 <div>

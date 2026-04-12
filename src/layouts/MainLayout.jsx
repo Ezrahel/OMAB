@@ -1,13 +1,16 @@
 import { Outlet, Link, useNavigate } from 'react-router-dom';
-import { User, Menu, X, LogOut, ArrowRight } from 'lucide-react';
+import { User, Menu, X, LogOut, ArrowRight, ShoppingBag } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
 import { supabase } from '../lib/supabase';
 import Footer from '../components/Footer';
+import CartDrawer from '../components/CartDrawer';
 
 const MainLayout = () => {
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const { user, profile, loading, signOut } = useAuth();
+    const { cartCount, setIsCartOpen } = useCart();
     const navigate = useNavigate();
 
     const getDashboardLink = () => {
@@ -48,8 +51,24 @@ const MainLayout = () => {
                             <Link to="/contact" className="text-sm font-medium text-gray-600 hover:text-primary transition-colors no-underline">Contact</Link>
                         </div>
 
-                        {/* Desktop Auth Buttons */}
-                        <div className="hidden md:flex items-center gap-3">
+                        {/* Navigation & Auth Controls */}
+                        <div className="flex items-center gap-2 sm:gap-4">
+                            {/* Shopping Cart Icon (Always Visible) */}
+                            <button 
+                                onClick={() => setIsCartOpen(true)}
+                                className="relative p-2.5 bg-gray-50 text-gray-600 hover:text-primary hover:bg-white rounded-xl transition-all group shadow-inner"
+                            >
+                                <ShoppingBag size={18} className="group-hover:scale-110 transition-transform md:w-5 md:h-5" />
+                                {cartCount > 0 && (
+                                    <span className="absolute -top-1 -right-1 bg-primary text-white text-[9px] font-black w-4 h-4 sm:w-5 sm:h-5 flex items-center justify-center rounded-full ring-2 sm:ring-4 ring-white shadow-lg animate-in zoom-in duration-300">
+                                        {cartCount}
+                                    </span>
+                                )}
+                            </button>
+
+                            {/* Desktop Auth Buttons (Hidden on Mobile) */}
+                            <div className="hidden md:flex items-center gap-3">
+
                             {loading ? (
                                 <div className="h-10 flex items-center px-6">
                                     <div className="h-4 w-4 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
@@ -78,8 +97,9 @@ const MainLayout = () => {
                                 </>
                             )}
                         </div>
+                    </div>
 
-                        {/* Mobile Menu Toggle */}
+                    {/* Mobile Menu Toggle */}
                         <button
                             className="md:hidden text-gray-600 hover:text-primary z-50"
                             onClick={() => setIsMenuOpen(!isMenuOpen)}
@@ -150,6 +170,9 @@ const MainLayout = () => {
             </main>
 
             <Footer />
+            
+            {/* Global Cart Drawer */}
+            <CartDrawer />
         </div>
     );
 };

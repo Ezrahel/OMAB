@@ -1,7 +1,13 @@
-import { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Search, Filter, ShoppingCart, Lock, Loader2, Info, ShieldCheck, AlertCircle, MapPin, X } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
+import { 
+    Search, Filter, ShoppingCart, Lock, Loader2, Info, ShieldCheck, 
+    AlertCircle, MapPin, X, CheckCircle2, Plus, Minus, 
+    Baby, User as UserIcon, Users, SlidersHorizontal, ChevronRight,
+    Stethoscope, Activity, Pill
+} from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { useCart } from '../../context/CartContext';
 
 const BrowseProducts = () => {
     const [searchParams] = useSearchParams();
@@ -9,16 +15,32 @@ const BrowseProducts = () => {
     const [searchTerm, setSearchTerm] = useState('');
     const [category, setCategory] = useState('All');
     const [drugType, setDrugType] = useState('All');
+    const [ageGroup, setAgeGroup] = useState('All');
+    const [condition, setCondition] = useState('All');
+    
     const [products, setProducts] = useState([]);
     const [loading, setLoading] = useState(true);
     const [pharmacyName, setPharmacyName] = useState(null);
+    const { addToCart, setIsCartOpen } = useCart();
+    const [addedIds, setAddedIds] = useState(new Set());
+    const [quantities, setQuantities] = useState({});
+    const [showFilters, setShowFilters] = useState(false); // For mobile
+    const navigate = useNavigate();
+
+    const categories = ['All', 'Antimalarial', 'Antibiotics', 'Analgesics', 'Supplements', 'Pediatrics', 'Chronic Care', 'Diabetes', 'Hypertension'];
+    const ageGroups = [
+        { id: 'All', name: 'All Ages', icon: Users },
+        { id: 'Children', name: 'Children & Infants', icon: Baby },
+        { id: 'Adult', name: 'Adult Health', icon: UserIcon },
+        { id: 'Senior', name: 'Elderly Care', icon: Activity },
+    ];
+    const conditions = ['All', 'Fever', 'Pain Relief', 'Infection', 'Cold & Flu', 'Digestion', 'Skin Care', 'Vitamins'];
 
     useEffect(() => {
         const fetchProducts = async () => {
             try {
                 setLoading(true);
 
-                // If filtering by pharmacy, get pharmacy name for header
                 if (pharmacyId) {
                     const { data: pData } = await supabase.from('pharmacies').select('name').eq('id', pharmacyId).single();
                     if (pData) setPharmacyName(pData.name);
@@ -26,7 +48,6 @@ const BrowseProducts = () => {
                     setPharmacyName(null);
                 }
 
-                // Fetch products joined with inventory to get prices and stock
                 let query = supabase
                     .from('pharmacy_inventory')
                     .select(`
@@ -49,11 +70,21 @@ const BrowseProducts = () => {
                 const { data, error } = await query;
                 if (error) throw error;
 
-                // Simple filtering on client side for search term
-                const filtered = data.filter(item =>
-                    item.product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                    item.product.generic_name?.toLowerCase().includes(searchTerm.toLowerCase())
-                );
+                // Advanced multi-step filtering on client side to handle complex schema fields and fuzzy search
+                let filtered = data.filter(item => {
+                    const matchesSearch = 
+                        item.product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                        item.product.generic_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                        item.product.description?.toLowerCase().includes(searchTerm.toLowerCase());
+                    
+                    const matchesAge = ageGroup === 'All' || item.product.target_age === ageGroup;
+                    
+                    const matchesCondition = condition === 'All' || 
+                        (item.product.indications && item.product.indications.includes(condition)) ||
+                        item.product.description?.toLowerCase().includes(condition.toLowerCase());
+
+                    return matchesSearch && matchesAge && matchesCondition;
+                });
 
                 setProducts(filtered);
             } catch (error) {
@@ -64,80 +95,158 @@ const BrowseProducts = () => {
         };
 
         fetchProducts();
-    }, [category, drugType, searchTerm, pharmacyId]);
-
-    const categories = ['All', 'Antimalarial', 'Antibiotics', 'Analgesics', 'Supplements', 'Pediatrics'];
+    }, [category, drugType, searchTerm, pharmacyId, ageGroup, condition]);
 
     const clearPharmacyFilter = () => {
         window.history.pushState({}, '', '/customer/browse');
-        // Force a re-fetch by triggering effect
         const url = new URL(window.location);
         url.searchParams.delete('pharmacy');
         window.location.href = url.href;
     };
 
     return (
-        <div className="space-y-6">
-            {/* Header & Filters */}
-            <div className="flex flex-col gap-4">
-                {pharmacyName && (
-                    <div className="flex items-center gap-2 text-sm font-bold text-primary bg-blue-50 w-fit px-4 py-2 rounded-2xl border border-blue-100 shadow-sm animate-in zoom-in duration-300">
-                        <MapPin size={16} />
-                        <span>Store: <span className="text-gray-900">{pharmacyName}</span></span>
-                        <button
-                            onClick={clearPharmacyFilter}
-                            className="ml-2 p-1 hover:bg-white rounded-full transition-colors text-gray-400 hover:text-red-500"
-                            title="Clear store filter"
-                        >
-                            <X size={14} />
-                        </button>
-                    </div>
-                )}
+        <div className="flex flex-col lg:flex-row gap-8 min-h-[80vh]">
+            {/* Mobile Backdrop */}
+            {showFilters && (
+                <div 
+                    className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 lg:hidden"
+                    onClick={() => setShowFilters(false)}
+                />
+            )}
 
-                <div className="flex flex-col md:flex-row gap-4 items-center justify-between">
-                    <div className="relative w-full md:w-96">
-                        <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400" size={18} />
-                        <input
-                            type="text"
-                            className="w-full bg-white border border-gray-100 rounded-2xl py-3.5 pl-12 pr-4 text-sm focus:ring-4 focus:ring-primary/10 focus:border-primary transition-all outline-none shadow-sm"
-                            placeholder="Search medicines or generic name..."
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                        />
-                    </div>
+            {/* Filter Sidebar - Desktop Overlay/Desktop Static */}
+            <aside className={`
+                lg:w-72 space-y-8 flex-shrink-0
+                fixed lg:relative top-0 bottom-0 left-0 z-50 lg:z-0
+                bg-white lg:bg-transparent p-6 lg:p-0
+                w-[85%] sm:w-80 lg:w-72
+                shadow-2xl lg:shadow-none
+                transform transition-transform duration-300
+                ${showFilters ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
+            `}>
+                <div className="flex items-center justify-between lg:hidden mb-6">
+                    <h3 className="text-xl font-bold">Filters</h3>
+                    <button onClick={() => setShowFilters(false)}><X /></button>
+                </div>
 
-                    <div className="flex gap-2 overflow-x-auto w-full md:w-auto pb-2 custom-scrollbar no-scrollbar">
+                {/* Age Group Selector */}
+                <div className="space-y-4">
+                    <h4 className="text-[10px] font-black uppercase tracking-widest text-gray-400">Target Age Group</h4>
+                    <div className="grid gap-2">
+                        {ageGroups.map(group => {
+                            const Icon = group.icon;
+                            return (
+                                <button
+                                    key={group.id}
+                                    onClick={() => setAgeGroup(group.id)}
+                                    className={`flex items-center gap-3 p-3 rounded-2xl transition-all border ${
+                                        ageGroup === group.id 
+                                        ? 'bg-primary text-white border-primary shadow-lg shadow-blue-500/20' 
+                                        : 'bg-white text-gray-600 border-gray-100 hover:border-primary/50'
+                                    }`}
+                                >
+                                    <div className={`p-2 rounded-xl ${ageGroup === group.id ? 'bg-white/20' : 'bg-gray-50'}`}>
+                                        <Icon size={18} />
+                                    </div>
+                                    <span className="text-sm font-bold">{group.name}</span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+
+                {/* Categories */}
+                <div className="space-y-4">
+                    <h4 className="text-[10px] font-black uppercase tracking-widest text-gray-400">Medical Category</h4>
+                    <div className="space-y-1">
                         {categories.map(cat => (
                             <button
                                 key={cat}
                                 onClick={() => setCategory(cat)}
-                                className={`px-5 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${category === cat
-                                    ? 'bg-primary text-white shadow-lg shadow-blue-500/20'
-                                    : 'bg-white/60 text-gray-500 hover:bg-white hover:text-primary border border-gray-100 shadow-sm'
-                                    }`}
+                                className={`w-full flex items-center justify-between px-4 py-2.5 rounded-xl text-sm transition-all ${
+                                    category === cat ? 'bg-blue-50 text-primary font-bold' : 'text-gray-500 hover:bg-gray-50'
+                                }`}
                             >
                                 {cat}
+                                {category === cat && <ChevronRight size={14} />}
                             </button>
                         ))}
                     </div>
                 </div>
-            </div>
 
-            {/* Drug Type Tabs (OTC/POM) */}
-            <div className="flex gap-4 border-b border-gray-100 pb-px">
-                {['All', 'OTC', 'POM'].map(type => (
-                    <button
-                        key={type}
-                        onClick={() => setDrugType(type)}
-                        className={`pb-3 px-2 text-sm font-bold transition-all relative ${drugType === type ? 'text-primary' : 'text-gray-400 hover:text-gray-600'}`}
+                {/* Symptoms / Conditions */}
+                <div className="space-y-4">
+                    <h4 className="text-[10px] font-black uppercase tracking-widest text-gray-400">Filter by Condition</h4>
+                    <div className="flex flex-wrap gap-2">
+                        {conditions.map(cond => (
+                            <button
+                                key={cond}
+                                onClick={() => setCondition(cond)}
+                                className={`px-4 py-2 rounded-full text-xs font-bold transition-all border ${
+                                    condition === cond 
+                                    ? 'bg-gray-900 text-white border-gray-900' 
+                                    : 'bg-gray-50 text-gray-500 border-gray-100 hover:border-gray-300'
+                                }`}
+                            >
+                                {cond}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+
+                {/* Prescription Requirement */}
+                <div className="pt-4 border-t border-gray-100">
+                    <h4 className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-4">Medication Type</h4>
+                    <div className="flex bg-gray-50 p-1 rounded-2xl border border-gray-100">
+                        {['All', 'OTC', 'POM'].map(type => (
+                            <button
+                                key={type}
+                                onClick={() => setDrugType(type)}
+                                className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all ${
+                                    drugType === type ? 'bg-white text-primary shadow-sm' : 'text-gray-400 hover:text-gray-600'
+                                }`}
+                            >
+                                {type}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            </aside>
+
+            {/* Main Content Area */}
+            <div className="flex-1 space-y-6">
+                {/* Search Bar & Stats */}
+                <div className="flex flex-col sm:flex-row gap-4">
+                    <div className="relative flex-1">
+                        <Search className="absolute left-5 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
+                        <input
+                            type="text"
+                            className="w-full bg-white border border-gray-100 rounded-[2rem] py-4 pl-14 pr-6 text-sm focus:ring-8 focus:ring-primary/5 focus:border-primary transition-all outline-none shadow-sm font-medium"
+                            placeholder="Find your medication by name, generic or symptom..."
+                            value={searchTerm}
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                        />
+                    </div>
+                    <button 
+                        onClick={() => setShowFilters(true)}
+                        className="lg:hidden btn bg-white border border-gray-100 flex items-center gap-2"
                     >
-                        {type} Medications
-                        {drugType === type && (
-                            <div className="absolute bottom-0 left-0 w-full h-0.5 bg-primary rounded-full"></div>
-                        )}
+                        <SlidersHorizontal size={18} /> Filters
                     </button>
-                ))}
-            </div>
+                </div>
+
+                {pharmacyName && (
+                    <div className="flex items-center gap-3 text-xs font-bold text-primary bg-blue-50/50 w-fit px-6 py-2.5 rounded-full border border-blue-100 shadow-inner">
+                        <MapPin size={14} />
+                        <span className="opacity-60">Displaying results for:</span>
+                        <span className="text-gray-900">{pharmacyName}</span>
+                        <X 
+                            size={16} 
+                            className="ml-2 cursor-pointer hover:text-red-500 transition-colors" 
+                            onClick={clearPharmacyFilter}
+                        />
+                    </div>
+                )}
 
             {/* Product Grid */}
             {loading ? (
@@ -145,14 +254,14 @@ const BrowseProducts = () => {
                     <Loader2 className="animate-spin text-primary" size={40} />
                 </div>
             ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
                     {products.length === 0 ? (
                         <div className="col-span-full text-center py-20 bg-white/40 rounded-3xl border border-dashed border-gray-200">
                             <p className="text-gray-400 font-medium">No medicines found matching your criteria.</p>
                         </div>
                     ) : (
                         products.map(item => (
-                            <div key={item.id} className="glass-card p-4 flex flex-col h-full group hover:shadow-xl transition-all duration-300">
+                            <div key={item.id} className="glass-card p-6 flex flex-col h-full group hover:shadow-xl transition-all duration-300">
                                 <div className="relative h-44 mb-4 bg-gray-50 rounded-2xl overflow-hidden shadow-inner">
                                     <img
                                         src={item.product.image_url || '/placeholder-med.jpg'}
@@ -172,31 +281,130 @@ const BrowseProducts = () => {
                                 </div>
 
                                 <div className="mb-auto">
-                                    <p className="text-[10px] uppercase tracking-wider text-primary font-bold mb-1">{item.product.category}</p>
+                                    <div className="flex items-center gap-2 mb-2">
+                                        <p className="text-[10px] uppercase tracking-wider text-primary font-bold">{item.product.category}</p>
+                                        {item.product.target_age && item.product.target_age !== 'All' && (
+                                            <span className="px-2 py-0.5 bg-gray-100 text-gray-500 rounded-full text-[9px] font-bold">
+                                                {item.product.target_age}
+                                            </span>
+                                        )}
+                                    </div>
                                     <h3 className="font-bold text-gray-800 text-sm mb-1 leading-tight">{item.product.name}</h3>
-                                    <p className="text-xs text-gray-400 mb-1">{item.product.strength} • {item.product.dosage_form}</p>
+                                    <p className="text-xs text-gray-400 mb-2">{item.product.strength} • {item.product.dosage_form}</p>
+                                    
+                                    {/* Indications tags */}
+                                    {item.product.indications && item.product.indications.length > 0 && (
+                                        <div className="flex flex-wrap gap-1 mb-3">
+                                            {item.product.indications.slice(0, 3).map(tag => (
+                                                <span key={tag} className="text-[9px] bg-blue-50/50 text-blue-500 px-2 py-0.5 rounded-md border border-blue-100/30">
+                                                    {tag}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    )}
+                                    
+                                    {/* Quantity Selector & Subtotal */}
+                                    <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mt-6 mb-2">
+                                        <div className="flex items-center bg-gray-50 rounded-xl border border-gray-100 p-1 w-full sm:w-auto">
+                                            <button 
+                                                onClick={() => setQuantities(prev => ({ ...prev, [item.product.id]: Math.max(1, (prev[item.product.id] || 1) - 1) }))}
+                                                className="w-8 h-8 flex items-center justify-center bg-white rounded-lg text-gray-500 hover:text-primary transition-all shadow-sm"
+                                            >
+                                                <Minus size={14} />
+                                            </button>
+                                            <span className="w-10 text-center text-sm font-black text-gray-800">{quantities[item.product.id] || 1}</span>
+                                            <button 
+                                                onClick={() => setQuantities(prev => ({ ...prev, [item.product.id]: (prev[item.product.id] || 1) + 1 }))}
+                                                className="w-8 h-8 flex items-center justify-center bg-white rounded-lg text-gray-500 hover:text-primary transition-all shadow-sm"
+                                            >
+                                                <Plus size={14} />
+                                            </button>
+                                        </div>
+                                        <div className="text-right">
+                                            <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest leading-none mb-1">Subtotal</p>
+                                            <p className="font-black text-gray-900 text-base">₦{(parseFloat(item.price) * (quantities[item.product.id] || 1)).toLocaleString()}</p>
+                                        </div>
+                                    </div>
+
                                     {item.product.type === 'pom' && (
                                         <p className="text-[9px] text-red-500 font-bold flex items-center gap-1 mt-1 bg-red-50 p-1 rounded-md border border-red-100/50">
-                                            <Info size={10} /> Valid prescription required for checkout
+                                            <Info size={10} /> Valid prescription required
                                         </p>
                                     )}
                                 </div>
 
-                                <div className="flex flex-row sm:flex-col items-center sm:items-stretch justify-between mt-4 gap-3">
-                                    <div className="flex-1">
-                                        <span className="text-[10px] text-gray-400 block -mb-1 font-medium italic">Price</span>
-                                        <span className="font-black text-lg text-gray-800">₦{parseFloat(item.price).toLocaleString()}</span>
+                                <div className="flex flex-col mt-auto pt-6 gap-4 border-t border-gray-100/50">
+                                    <div className="flex items-center justify-between">
+                                        <div>
+                                            <span className="text-[10px] text-gray-400 block -mb-1 font-bold uppercase tracking-tight">Unit Price</span>
+                                            <span className="font-black text-2xl text-primary">₦{parseFloat(item.price).toLocaleString()}</span>
+                                        </div>
                                     </div>
-                                    <button className="w-full sm:w-11 h-11 rounded-2xl bg-primary text-white flex items-center justify-center hover:shadow-lg hover:shadow-blue-500/40 transition-all hover:-translate-y-1 gap-2 sm:gap-0">
-                                        <ShoppingCart size={18} />
-                                        <span className="sm:hidden font-bold">Add to Cart</span>
-                                    </button>
+                                    <div className="flex gap-3 w-full">
+                                        <button 
+                                            onClick={() => {
+                                                const qty = quantities[item.product.id] || 1;
+                                                addToCart({
+                                                    id: item.product.id,
+                                                    name: item.product.name,
+                                                    price: parseFloat(item.price),
+                                                    image: item.product.image_url,
+                                                    pharmacy_id: item.pharmacy_id,
+                                                    category: item.product.category,
+                                                    type: item.product.type,
+                                                    quantity: qty
+                                                });
+                                                setAddedIds(prev => new Set([...prev, item.product.id]));
+                                                setTimeout(() => {
+                                                    setAddedIds(prev => {
+                                                        const next = new Set(prev);
+                                                        next.delete(item.product.id);
+                                                        return next;
+                                                    });
+                                                }, 2000);
+                                            }}
+                                            className={`flex-1 h-12 px-4 rounded-2xl flex items-center justify-center transition-all hover:-translate-y-1 gap-2 font-bold ${
+                                                addedIds.has(item.product.id) 
+                                                ? 'bg-green-500 text-white shadow-lg shadow-green-200' 
+                                                : 'bg-primary/10 text-primary hover:bg-primary hover:text-white'
+                                            }`}
+                                            title="Add to Cart"
+                                        >
+                                            {addedIds.has(item.product.id) ? <CheckCircle2 size={18} /> : <ShoppingCart size={18} />}
+                                            <span className="text-sm">Add</span>
+                                        </button>
+
+                                        <button 
+                                            onClick={() => {
+                                                const qty = quantities[item.product.id] || 1;
+                                                navigate('/checkout', { 
+                                                    state: { 
+                                                        instantBuy: true, 
+                                                        product: {
+                                                            id: item.product.id,
+                                                            name: item.product.name,
+                                                            price: parseFloat(item.price),
+                                                            image: item.product.image_url,
+                                                            pharmacy_id: item.pharmacy_id,
+                                                            category: item.product.category,
+                                                            type: item.product.type,
+                                                            quantity: qty
+                                                        } 
+                                                    } 
+                                                });
+                                            }}
+                                            className="flex-[1.5] h-12 px-2 rounded-2xl bg-orange-500 text-white flex items-center justify-center hover:shadow-lg hover:shadow-orange-500/30 transition-all hover:-translate-y-1 gap-2 font-black text-sm uppercase tracking-widest"
+                                        >
+                                            Buy Now
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         ))
                     )}
                 </div>
             )}
+            </div>
         </div>
     );
 };

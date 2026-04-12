@@ -138,7 +138,7 @@ export const api = {
 
             const { data, error: dbError } = await supabase
                 .from('prescriptions')
-                .insert([{ customer_id: customerId, image_url: publicUrl }]);
+                .insert([{ customer_id: customerId, image_urls: publicUrl }]);
 
             if (dbError) throw dbError;
             return data;
@@ -168,7 +168,7 @@ export const api = {
         async markAsRead(notificationId) {
             const { error } = await supabase
                 .from('notifications')
-                .update({ is_read: true })
+                .update({ read: true })
                 .eq('id', notificationId);
             if (error) throw error;
         }

@@ -19,10 +19,14 @@ const PharmacyInventory = () => {
         dosage_form: '',
         strength: '',
         type: 'otc',
+        target_age: 'All',
+        indications: '', // Store as string in form, convert to array for DB
         is_bulk_available: false,
         bulk_price: '',
         bulk_min_quantity: '10'
     });
+
+    const categories = ['Antimalarial', 'Antibiotics', 'Analgesics', 'Supplements', 'Pediatrics', 'Chronic Care', 'Diabetes', 'Hypertension', 'First Aid', 'Vitamins'];
 
     const isPending = profile?.status === 'pending';
 
@@ -56,6 +60,11 @@ const PharmacyInventory = () => {
         e.preventDefault();
         setActionLoading(true);
         try {
+            // Convert indications string to array
+            const indicationsArray = newItem.indications 
+                ? newItem.indications.split(',').map(s => s.trim()).filter(s => s !== '')
+                : [];
+
             // 1. Create/Update product in global catalog
             const { data: product, error: pError } = await supabase
                 .from('products')
@@ -66,6 +75,8 @@ const PharmacyInventory = () => {
                     dosage_form: newItem.dosage_form,
                     strength: newItem.strength,
                     type: newItem.type,
+                    target_age: newItem.target_age,
+                    indications: indicationsArray,
                     is_bulk_available: newItem.is_bulk_available,
                     bulk_price: newItem.is_bulk_available ? parseFloat(newItem.bulk_price) : null,
                     bulk_min_quantity: newItem.is_bulk_available ? parseInt(newItem.bulk_min_quantity) : null
@@ -92,7 +103,7 @@ const PharmacyInventory = () => {
             setIsFormOpen(false);
             setNewItem({
                 name: '', generic_name: '', category: '', stock: '', price: '',
-                dosage_form: '', strength: '', type: 'otc',
+                dosage_form: '', strength: '', type: 'otc', target_age: 'All', indications: '',
                 is_bulk_available: false, bulk_price: '', bulk_min_quantity: '10'
             });
         } catch (error) {
@@ -163,8 +174,9 @@ const PharmacyInventory = () => {
                     </p>
                 </div>
             ) : (
-                <div className="glass-card overflow-hidden">
-                    <div className="overflow-x-auto">
+                <div className="glass-card overflow-hidden border-none shadow-none">
+                    {/* Desktop/Tablet Table View */}
+                    <div className="hidden md:block overflow-x-auto">
                         <table className="w-full text-left">
                             <thead>
                                 <tr className="bg-gray-50/50 border-b border-gray-100 text-gray-400">
@@ -178,21 +190,24 @@ const PharmacyInventory = () => {
                             <tbody className="divide-y divide-gray-100">
                                 {filteredItems.length === 0 ? (
                                     <tr>
-                                        <td colSpan="5" className="px-6 py-12 text-center text-gray-400 italic">No products in your inventory yet.</td>
+                                        <td colSpan="5" className="px-6 py-12 text-center text-gray-400 italic font-medium">No products in your inventory matches this search.</td>
                                     </tr>
                                 ) : (
                                     filteredItems.map((item) => (
                                         <tr key={item.id} className="hover:bg-blue-50/30 transition-colors group">
                                             <td className="px-6 py-4">
                                                 <div className="flex items-center gap-3">
-                                                    <div className="w-10 h-10 rounded-lg bg-gray-100 flex items-center justify-center text-gray-400 group-hover:scale-110 transition-transform">
+                                                    <div className="w-10 h-10 rounded-lg bg-gray-100 flex items-center justify-center text-gray-400 group-hover:scale-110 group-hover:bg-primary group-hover:text-white transition-all duration-300">
                                                         <Package size={20} />
                                                     </div>
                                                     <div>
-                                                        <h4 className="font-bold text-gray-900">{item.product.name}</h4>
+                                                        <h4 className="font-bold text-gray-900 leading-tight">{item.product.name}</h4>
                                                         <div className="flex items-center gap-2 mt-0.5">
-                                                            <span className="text-[10px] text-gray-400 font-bold uppercase tracking-tighter bg-gray-50 px-1 rounded">{item.product.category}</span>
+                                                            <span className="text-[10px] text-gray-500 font-bold uppercase tracking-tighter bg-gray-50 px-1 rounded">{item.product.category}</span>
                                                             <span className="text-[10px] text-gray-400">{item.product.strength}</span>
+                                                            {item.product.target_age && item.product.target_age !== 'All' && (
+                                                                <span className="text-[9px] font-black text-primary uppercase bg-blue-50 px-1 rounded">{item.product.target_age}</span>
+                                                            )}
                                                         </div>
                                                     </div>
                                                 </div>
@@ -208,11 +223,6 @@ const PharmacyInventory = () => {
                                                             <ShieldCheck size={10} strokeWidth={3} /> OTC
                                                         </span>
                                                     )}
-                                                    {item.product.is_bulk_available && (
-                                                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-blue-50 text-blue-600 text-[10px] font-black border border-blue-100 w-fit">
-                                                            <Package size={10} /> BULK SUPPORT
-                                                        </span>
-                                                    )}
                                                 </div>
                                             </td>
                                             <td className="px-6 py-4 text-center">
@@ -220,7 +230,7 @@ const PharmacyInventory = () => {
                                                     <span className={`text-sm font-black tracking-tight ${item.stock_level < 50 ? 'text-red-500' : 'text-gray-900'}`}>{item.stock_level}</span>
                                                     <div className="w-12 h-1 bg-gray-100 rounded-full mt-1 overflow-hidden">
                                                         <div
-                                                            className={`h-full rounded-full ${item.stock_level < 20 ? 'bg-red-500' : item.stock_level < 50 ? 'bg-amber-500' : 'bg-green-500'}`}
+                                                            className={`h-full rounded-full transition-all duration-500 ${item.stock_level < 20 ? 'bg-red-500' : item.stock_level < 50 ? 'bg-amber-500' : 'bg-green-500'}`}
                                                             style={{ width: `${Math.min(100, (item.stock_level / 200) * 100)}%` }}
                                                         ></div>
                                                     </div>
@@ -230,20 +240,70 @@ const PharmacyInventory = () => {
                                                 <div className="flex flex-col">
                                                     <span className="text-gray-900 font-black text-sm">₦{parseFloat(item.price).toLocaleString()}</span>
                                                     {item.product.is_bulk_available && (
-                                                        <span className="text-[9px] text-blue-500 font-bold">Wholesale: ₦{parseFloat(item.product.bulk_price).toLocaleString()}</span>
+                                                        <span className="text-[9px] text-blue-500 font-black uppercase tracking-tighter">Bulk Option Active</span>
                                                     )}
                                                 </div>
                                             </td>
                                             <td className="px-6 py-4 text-right">
-                                                <button onClick={() => handleDelete(item.id)} className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all">
-                                                    <Trash size={16} />
+                                                <button onClick={() => handleDelete(item.id)} className="p-3 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all">
+                                                    <Trash size={18} />
                                                 </button>
                                             </td>
                                         </tr>
-                                    ))
-                                )}
+                                    )
+                                ))}
                             </tbody>
                         </table>
+                    </div>
+
+                    {/* Mobile Dynamic Card View */}
+                    <div className="md:hidden divide-y divide-gray-100">
+                        {filteredItems.length === 0 ? (
+                            <div className="p-12 text-center text-gray-400 italic bg-white">No products found.</div>
+                        ) : (
+                            filteredItems.map((item) => (
+                                <div key={item.id} className="p-5 bg-white space-y-4 active:bg-gray-50 transition-colors">
+                                    <div className="flex justify-between items-start">
+                                        <div className="flex gap-4">
+                                            <div className="w-12 h-12 rounded-2xl bg-gray-50 flex items-center justify-center text-primary border border-gray-100">
+                                                <Package size={24} />
+                                            </div>
+                                            <div>
+                                                <h4 className="font-black text-gray-900 leading-tight">{item.product.name}</h4>
+                                                <div className="flex flex-wrap gap-2 mt-1">
+                                                    <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase ${item.product.type === 'pom' ? 'bg-red-50 text-red-600 border border-red-100' : 'bg-green-50 text-green-600 border border-green-100'}`}>
+                                                        {item.product.type || 'otc'}
+                                                    </span>
+                                                    {item.product.target_age && item.product.target_age !== 'All' && (
+                                                        <span className="text-[9px] font-black text-primary uppercase bg-blue-50 px-2 py-0.5 rounded-md border border-blue-100">{item.product.target_age}</span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-2 gap-3 bg-gray-50/50 p-4 rounded-2xl border border-gray-100/50">
+                                        <div>
+                                            <p className="text-[10px] font-black text-gray-400 uppercase mb-1 tracking-wider">Unit Price</p>
+                                            <p className="font-black text-gray-900">₦{parseFloat(item.price).toLocaleString()}</p>
+                                        </div>
+                                        <div className="text-right">
+                                            <p className="text-[10px] font-black text-gray-400 uppercase mb-1 tracking-wider">Stock Level</p>
+                                            <p className={`font-black ${item.stock_level < 20 ? 'text-red-500' : 'text-gray-900'}`}>{item.stock_level} pcs</p>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex gap-3 pt-1">
+                                        <button
+                                            onClick={() => handleDelete(item.id)}
+                                            className="flex-1 py-3 px-4 bg-white text-red-500 border border-red-50 font-black text-[10px] uppercase tracking-widest rounded-xl hover:bg-red-50 transition-all flex items-center justify-center gap-2"
+                                        >
+                                            <Trash size={14} /> Remove Item
+                                        </button>
+                                    </div>
+                                </div>
+                            ))
+                        )}
                     </div>
                 </div>
             )}
@@ -281,12 +341,23 @@ const PharmacyInventory = () => {
                                         <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider ml-1">Category</label>
                                         <select required value={newItem.category} onChange={(e) => setNewItem({ ...newItem, category: e.target.value })} className="w-full px-4 py-3 rounded-2xl bg-gray-50 border border-gray-100 focus:border-primary focus:ring-4 focus:ring-primary/10 outline-none transition-all text-sm font-bold">
                                             <option value="">Select Category</option>
-                                            <option value="Antimalarial">Antimalarial</option>
-                                            <option value="Antibiotics">Antibiotics</option>
-                                            <option value="Analgesics">Analgesics</option>
-                                            <option value="Supplements">Supplements</option>
-                                            <option value="Pediatrics">Pediatrics</option>
+                                            {categories.map(cat => (
+                                                <option key={cat} value={cat}>{cat}</option>
+                                            ))}
                                         </select>
+                                    </div>
+                                    <div>
+                                        <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider ml-1">Target Age Group</label>
+                                        <select required value={newItem.target_age} onChange={(e) => setNewItem({ ...newItem, target_age: e.target.value })} className="w-full px-4 py-3 rounded-2xl bg-gray-50 border border-gray-100 focus:border-primary focus:ring-4 focus:ring-primary/10 outline-none transition-all text-sm font-bold">
+                                            <option value="All">All Ages</option>
+                                            <option value="Children">Children & Infants</option>
+                                            <option value="Adult">Adults</option>
+                                            <option value="Senior">Seniors (Elderly)</option>
+                                        </select>
+                                    </div>
+                                    <div className="md:col-span-2">
+                                        <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider ml-1">Symptoms / Indications (Comma separated)</label>
+                                        <input type="text" value={newItem.indications} onChange={(e) => setNewItem({ ...newItem, indications: e.target.value })} className="w-full px-4 py-3 rounded-2xl bg-gray-50 border border-gray-100 focus:border-primary focus:ring-4 focus:ring-primary/10 outline-none transition-all text-sm font-bold" placeholder="e.g. Fever, Pain, Infection, Headache" />
                                     </div>
                                     <div>
                                         <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider ml-1">Classification (POM/OTC)</label>

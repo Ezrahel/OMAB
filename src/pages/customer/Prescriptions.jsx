@@ -105,15 +105,24 @@ const Prescriptions = () => {
                                 <Clock size={12} /> {formatDate(rx.created_at)}
                             </div>
 
-                            <div className="absolute top-4 right-12 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <a
-                                    href={rx.image_urls?.split(',')[0]}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="text-primary text-sm font-semibold hover:underline"
-                                >
-                                    View
-                                </a>
+                            {rx.pharmacist_notes && (
+                                <div className="mt-3 p-2 bg-gray-50 rounded-lg border border-gray-100 italic text-[10px] text-gray-500">
+                                    <span className="font-bold not-italic">Pharmacist:</span> {rx.pharmacist_notes}
+                                </div>
+                            )}
+
+                            <div className="absolute top-4 right-12 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                {rx.image_urls?.split(',').map((url, i) => (
+                                    <a
+                                        key={i}
+                                        href={url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="text-primary text-[10px] font-bold bg-blue-50 px-2 py-1 rounded hover:bg-primary hover:text-white"
+                                    >
+                                        Doc {i + 1}
+                                    </a>
+                                ))}
                             </div>
                         </div>
                     ))

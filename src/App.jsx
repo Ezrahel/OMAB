@@ -21,6 +21,7 @@ import CustomerRegister from './pages/customer/Register';
 import PharmacyRegister from './pages/pharmacy/Register';
 import PharmacyInventory from './pages/pharmacy/Inventory';
 import PharmacyOrders from './pages/pharmacy/Orders';
+import PharmacyPrescriptions from './pages/pharmacy/Prescriptions';
 import AdminDashboard from './pages/admin/Dashboard';
 import AdminPharmacies from './pages/admin/Pharmacies';
 import Roles from './pages/admin/Roles';
@@ -131,6 +132,7 @@ function App() {
               <Route index element={<PharmacyDashboard />} />
               <Route path="inventory" element={<PharmacyInventory />} />
               <Route path="orders" element={<PharmacyOrders />} />
+              <Route path="prescriptions" element={<PharmacyPrescriptions />} />
             </Route>
           </Routes>
         </Router>

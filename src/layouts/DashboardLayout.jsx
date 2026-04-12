@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { LayoutDashboard, ShoppingBag, FileText, Settings, LogOut, Package, Menu, X, Briefcase } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import NotificationBell from '../components/NotificationBell';
 
 const DashboardLayout = ({ userType = 'customer' }) => {
     const location = useLocation();
@@ -10,7 +11,8 @@ const DashboardLayout = ({ userType = 'customer' }) => {
 
     const customerLinks = [
         { name: 'Overview', path: '/customer', icon: LayoutDashboard },
-        { name: 'Browse Pharmacy', path: '/customer/pharmacies', icon: ShoppingBag },
+        { name: 'Drug Catalog', path: '/customer/browse', icon: Briefcase },
+        { name: 'Pharmacies', path: '/customer/pharmacies', icon: ShoppingBag },
         { name: 'Wholesale', path: '/customer/wholesale', icon: Briefcase },
         { name: 'My Orders', path: '/customer/orders', icon: Package },
         { name: 'Prescriptions', path: '/customer/prescriptions', icon: FileText },
@@ -20,7 +22,8 @@ const DashboardLayout = ({ userType = 'customer' }) => {
     const pharmacyLinks = [
         { name: 'Dashboard', path: '/pharmacy', icon: LayoutDashboard },
         { name: 'Inventory', path: '/pharmacy/inventory', icon: Package },
-        { name: 'Orders', path: '/pharmacy/orders', icon: FileText },
+        { name: 'Orders', path: '/pharmacy/orders', icon: ShoppingBag },
+        { name: 'Prescriptions', path: '/pharmacy/prescriptions', icon: FileText },
         { name: 'Settings', path: '/pharmacy/settings', icon: Settings },
     ];
 
@@ -122,6 +125,7 @@ const DashboardLayout = ({ userType = 'customer' }) => {
                         </div>
                     </div>
                     <div className="flex items-center gap-4 w-full sm:w-auto justify-end">
+                        <NotificationBell />
                         <div className="text-right hidden sm:block">
                             <p className="text-sm font-bold text-gray-800">
                                 {profile?.username || profile?.full_name || profile?.name || user?.email || 'User'}

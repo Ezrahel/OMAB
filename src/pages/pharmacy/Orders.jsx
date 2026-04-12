@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { ShoppingBag, Clock, CheckCircle, XCircle, Loader2, Search, Filter, Eye, FileText, AlertCircle } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
+import { sendNotification } from '../../utils/notifications';
 
 const PharmacyOrders = () => {
     const { profile } = useAuth();
@@ -61,6 +62,16 @@ const PharmacyOrders = () => {
                 .eq('id', orderId);
 
             if (error) throw error;
+
+            // Notify customer
+            await sendNotification({
+                userId: selectedOrder.customer_id,
+                title: 'Order Status Updated',
+                message: `Your order #${orderId.slice(0, 8)} is now ${newStatus}.`,
+                type: 'order',
+                link: '/customer/orders'
+            });
+
             await fetchOrders();
             setSelectedOrder(null);
         } catch (error) {

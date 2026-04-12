@@ -34,11 +34,11 @@ export const AuthProvider = ({ children }) => {
             const currentUser = session?.user ?? null;
             setUser(currentUser);
             if (currentUser) {
-                fetchProfile(currentUser.id);
+                await fetchProfile(currentUser.id);
             } else {
                 setProfile(null);
             }
-            setLoading(false);
+            if (mounted) setLoading(false);
         });
 
         initAuth();
@@ -281,6 +281,34 @@ export const AuthProvider = ({ children }) => {
         return data;
     };
 
+    const fetchAllPrescriptions = async () => {
+        if (!user || profile?.role !== 'pharmacy') return [];
+        const { data, error } = await supabase
+            .from('prescriptions')
+            .select(`
+                *,
+                customer:profiles(id, full_name, email)
+            `)
+            .order('created_at', { ascending: false });
+
+        if (error) {
+            console.error("Fetch all prescriptions error:", error);
+            return [];
+        }
+        return data;
+    };
+
+    const updatePrescriptionStatus = async (prescriptionId, status, pharmacyNotes = '') => {
+        const { data, error } = await supabase
+            .from('prescriptions')
+            .update({ status, pharmacist_notes: pharmacyNotes })
+            .eq('id', prescriptionId)
+            .select();
+
+        if (error) throw error;
+        return data[0];
+    };
+
     const value = {
         user,
         profile,
@@ -293,6 +321,8 @@ export const AuthProvider = ({ children }) => {
         uploadAvatar,
         uploadPrescriptions,
         fetchPrescriptions,
+        fetchAllPrescriptions,
+        updatePrescriptionStatus,
         createAdminAccount,
         refreshProfile: () => user && fetchProfile(user.id)
     };

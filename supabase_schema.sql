@@ -21,7 +21,9 @@ create table if not exists profiles (
   constraint username_length check (char_length(username) >= 3)
 );
 
+drop policy if exists "Public profiles are viewable by everyone" on profiles;
 create policy "Public profiles are viewable by everyone" on profiles for select using (true);
+drop policy if exists "Users can update own profile" on profiles;
 create policy "Users can update own profile" on profiles for update using (auth.uid() = id);
 
 -- 2. Pharmacies Table
@@ -38,7 +40,9 @@ create table if not exists pharmacies (
   documents_url text
 );
 
+drop policy if exists "Pharmacies viewable by everyone" on pharmacies;
 create policy "Pharmacies viewable by everyone" on pharmacies for select using (true);
+drop policy if exists "Users can manage their own pharmacy profile" on pharmacies;
 create policy "Users can manage their own pharmacy profile" on pharmacies for all using (auth.uid() = user_id);
 
 -- 3. Products Table (Global Catalog)
@@ -61,6 +65,7 @@ create table if not exists products (
   unique(name)
 );
 
+drop policy if exists "Products are viewable by everyone" on products;
 create policy "Products are viewable by everyone" on products for select using (true);
 
 -- 4. Pharmacy Inventory
@@ -75,7 +80,9 @@ create table if not exists pharmacy_inventory (
   unique(pharmacy_id, product_id)
 );
 
+drop policy if exists "Inventory viewable by everyone" on pharmacy_inventory;
 create policy "Inventory viewable by everyone" on pharmacy_inventory for select using (true);
+drop policy if exists "Pharmacies manage own inventory" on pharmacy_inventory;
 create policy "Pharmacies manage own inventory" on pharmacy_inventory for all 
   using (auth.uid() in (select user_id from pharmacies where id = pharmacy_id));
 
@@ -91,8 +98,10 @@ create table if not exists orders (
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
+drop policy if exists "Users view own orders" on orders;
 create policy "Users view own orders" on orders for select 
   using (auth.uid() = customer_id OR auth.uid() in (select user_id from pharmacies where id = pharmacy_id));
+drop policy if exists "Customers place orders" on orders;
 create policy "Customers place orders" on orders for insert with check (auth.uid() = customer_id);
 
 -- 6. Order Items
@@ -104,6 +113,7 @@ create table if not exists order_items (
   unit_price decimal(12,2) not null
 );
 
+drop policy if exists "Order items viewable by participants" on order_items;
 create policy "Order items viewable by participants" on order_items for select 
   using (exists (select 1 from orders where id = order_id AND (customer_id = auth.uid() OR pharmacy_id in (select id from pharmacies where user_id = auth.uid()))));
 
@@ -118,6 +128,7 @@ create table if not exists prescriptions (
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
+drop policy if exists "Users manage own prescriptions" on prescriptions;
 create policy "Users manage own prescriptions" on prescriptions for all using (auth.uid() = customer_id);
 
 -- 8. Notifications
@@ -131,6 +142,7 @@ create table if not exists notifications (
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
+drop policy if exists "Users manage own notifications" on notifications;
 create policy "Users manage own notifications" on notifications for all using (auth.uid() = user_id);
 
 -- 9. Storage & Triggers
@@ -139,8 +151,11 @@ values ('prescriptions', 'prescriptions', false), ('product-images', 'product-im
 on conflict (id) do nothing;
 
 -- Storage Policies for Profiles (Avatars)
+drop policy if exists "Avatar images are publicly viewable" on storage.objects;
 create policy "Avatar images are publicly viewable" on storage.objects for select using (bucket_id = 'profiles');
+drop policy if exists "Users can upload their own avatar" on storage.objects;
 create policy "Users can upload their own avatar" on storage.objects for insert with check (bucket_id = 'profiles' AND (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "Users can update their own avatar" on storage.objects;
 create policy "Users can update their own avatar" on storage.objects for update using (bucket_id = 'profiles' AND (storage.foldername(name))[1] = auth.uid()::text);
 
 create or replace function public.handle_new_user()
