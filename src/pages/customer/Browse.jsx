@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { 
     Search, Filter, ShoppingCart, Lock, Loader2, Info, ShieldCheck, 
@@ -21,7 +21,7 @@ const BrowseProducts = () => {
     const [products, setProducts] = useState([]);
     const [loading, setLoading] = useState(true);
     const [pharmacyName, setPharmacyName] = useState(null);
-    const { addToCart, setIsCartOpen } = useCart();
+    const { addToCart } = useCart();
     const [addedIds, setAddedIds] = useState(new Set());
     const [quantities, setQuantities] = useState({});
     const [showFilters, setShowFilters] = useState(false); // For mobile
@@ -307,14 +307,14 @@ const BrowseProducts = () => {
                                     <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mt-6 mb-2">
                                         <div className="flex items-center bg-gray-50 rounded-xl border border-gray-100 p-1 w-full sm:w-auto">
                                             <button 
-                                                onClick={() => setQuantities(prev => ({ ...prev, [item.product.id]: Math.max(1, (prev[item.product.id] || 1) - 1) }))}
+                                                onClick={() => setQuantities(prev => ({ ...prev, [item.id]: Math.max(1, (prev[item.id] || 1) - 1) }))}
                                                 className="w-8 h-8 flex items-center justify-center bg-white rounded-lg text-gray-500 hover:text-primary transition-all shadow-sm"
                                             >
                                                 <Minus size={14} />
                                             </button>
-                                            <span className="w-10 text-center text-sm font-black text-gray-800">{quantities[item.product.id] || 1}</span>
+                                            <span className="w-10 text-center text-sm font-black text-gray-800">{quantities[item.id] || 1}</span>
                                             <button 
-                                                onClick={() => setQuantities(prev => ({ ...prev, [item.product.id]: (prev[item.product.id] || 1) + 1 }))}
+                                                onClick={() => setQuantities(prev => ({ ...prev, [item.id]: Math.min(item.stock_level, (prev[item.id] || 1) + 1) }))}
                                                 className="w-8 h-8 flex items-center justify-center bg-white rounded-lg text-gray-500 hover:text-primary transition-all shadow-sm"
                                             >
                                                 <Plus size={14} />
@@ -322,7 +322,7 @@ const BrowseProducts = () => {
                                         </div>
                                         <div className="text-right">
                                             <p className="text-[10px] text-gray-400 font-bold uppercase tracking-widest leading-none mb-1">Subtotal</p>
-                                            <p className="font-black text-gray-900 text-base">₦{(parseFloat(item.price) * (quantities[item.product.id] || 1)).toLocaleString()}</p>
+                                            <p className="font-black text-gray-900 text-base">₦{(parseFloat(item.price) * (quantities[item.id] || 1)).toLocaleString()}</p>
                                         </div>
                                     </div>
 
@@ -343,52 +343,65 @@ const BrowseProducts = () => {
                                     <div className="flex gap-3 w-full">
                                         <button 
                                             onClick={() => {
-                                                const qty = quantities[item.product.id] || 1;
-                                                addToCart({
-                                                    id: item.product.id,
+                                                const qty = quantities[item.id] || 1;
+                                                const result = addToCart({
+                                                    inventory_id: item.id,
+                                                    product_id: item.product.id,
                                                     name: item.product.name,
                                                     price: parseFloat(item.price),
                                                     image: item.product.image_url,
                                                     pharmacy_id: item.pharmacy_id,
                                                     category: item.product.category,
                                                     type: item.product.type,
-                                                    quantity: qty
+                                                    quantity: qty,
+                                                    stock_level: item.stock_level
                                                 });
-                                                setAddedIds(prev => new Set([...prev, item.product.id]));
+                                                if (!result.added) {
+                                                    if (result.reason === 'mixed_pharmacy') {
+                                                        alert('Your bag can only contain items from one pharmacy at a time. Clear it before adding products from another pharmacy.');
+                                                    } else {
+                                                        alert('This product could not be added to your bag.');
+                                                    }
+                                                    return;
+                                                }
+
+                                                setAddedIds(prev => new Set([...prev, item.id]));
                                                 setTimeout(() => {
                                                     setAddedIds(prev => {
                                                         const next = new Set(prev);
-                                                        next.delete(item.product.id);
+                                                        next.delete(item.id);
                                                         return next;
                                                     });
                                                 }, 2000);
                                             }}
                                             className={`flex-1 h-12 px-4 rounded-2xl flex items-center justify-center transition-all hover:-translate-y-1 gap-2 font-bold ${
-                                                addedIds.has(item.product.id) 
+                                                addedIds.has(item.id) 
                                                 ? 'bg-green-500 text-white shadow-lg shadow-green-200' 
                                                 : 'bg-primary/10 text-primary hover:bg-primary hover:text-white'
                                             }`}
                                             title="Add to Cart"
                                         >
-                                            {addedIds.has(item.product.id) ? <CheckCircle2 size={18} /> : <ShoppingCart size={18} />}
+                                            {addedIds.has(item.id) ? <CheckCircle2 size={18} /> : <ShoppingCart size={18} />}
                                             <span className="text-sm">Add</span>
                                         </button>
 
                                         <button 
                                             onClick={() => {
-                                                const qty = quantities[item.product.id] || 1;
+                                                const qty = quantities[item.id] || 1;
                                                 navigate('/checkout', { 
                                                     state: { 
                                                         instantBuy: true, 
                                                         product: {
-                                                            id: item.product.id,
+                                                            inventory_id: item.id,
+                                                            product_id: item.product.id,
                                                             name: item.product.name,
                                                             price: parseFloat(item.price),
                                                             image: item.product.image_url,
                                                             pharmacy_id: item.pharmacy_id,
                                                             category: item.product.category,
                                                             type: item.product.type,
-                                                            quantity: qty
+                                                            quantity: qty,
+                                                            stock_level: item.stock_level
                                                         } 
                                                     } 
                                                 });

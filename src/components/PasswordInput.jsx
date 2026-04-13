@@ -9,6 +9,7 @@ const PASSWORD_RULES = [
     { id: 'special', label: 'One special character (!@#$...)', test: (pw) => /[^A-Za-z0-9]/.test(pw) },
 ];
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const getPasswordStrength = (password) => {
     if (!password) return { score: 0, label: '', color: '' };
     const passed = PASSWORD_RULES.filter(r => r.test(password)).length;
@@ -19,6 +20,7 @@ export const getPasswordStrength = (password) => {
     return { score: 5, label: 'Very Strong', color: 'bg-green-500' };
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const isPasswordValid = (password) => {
     return PASSWORD_RULES.every(r => r.test(password));
 };

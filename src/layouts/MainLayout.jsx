@@ -3,7 +3,6 @@ import { User, Menu, X, LogOut, ArrowRight, ShoppingBag } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
-import { supabase } from '../lib/supabase';
 import Footer from '../components/Footer';
 import CartDrawer from '../components/CartDrawer';
 

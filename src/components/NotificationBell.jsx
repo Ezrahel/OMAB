@@ -15,7 +15,23 @@ const NotificationBell = () => {
     useEffect(() => {
         if (!user) return;
 
-        fetchNotifications();
+        let mounted = true;
+
+        const loadNotifications = async () => {
+            const { data } = await supabase
+                .from('notifications')
+                .select('*')
+                .eq('user_id', user.id)
+                .order('created_at', { ascending: false })
+                .limit(10);
+
+            if (mounted && data) {
+                setNotifications(data);
+                setUnreadCount(data.filter(n => !n.read).length);
+            }
+        };
+
+        loadNotifications();
 
         // Subscribe to real-time notifications
         const channel = supabase
@@ -45,24 +61,11 @@ const NotificationBell = () => {
         document.addEventListener('mousedown', handleClickOutside);
 
         return () => {
+            mounted = false;
             channel.unsubscribe();
             document.removeEventListener('mousedown', handleClickOutside);
         };
     }, [user]);
-
-    const fetchNotifications = async () => {
-        const { data, error } = await supabase
-            .from('notifications')
-            .select('*')
-            .eq('user_id', user.id)
-            .order('created_at', { ascending: false })
-            .limit(10);
-
-        if (data) {
-            setNotifications(data);
-            setUnreadCount(data.filter(n => !n.read).length);
-        }
-    };
 
     const markAsRead = async (id) => {
         const { error } = await supabase

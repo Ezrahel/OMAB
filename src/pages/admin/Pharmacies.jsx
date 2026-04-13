@@ -19,7 +19,37 @@ const Pharmacies = () => {
                 .order('created_at', { ascending: false });
 
             if (error) throw error;
-            setPharmacies(data || []);
+
+            const pharmaciesWithSignedDocs = await Promise.all((data || []).map(async (pharmacy) => {
+                const rawDocs = (pharmacy.documents_url || '')
+                    .split(',')
+                    .map((entry) => entry.trim())
+                    .filter(Boolean);
+
+                const signedDocuments = await Promise.all(rawDocs.map(async (entry) => {
+                    if (entry.startsWith('http://') || entry.startsWith('https://')) {
+                        return entry;
+                    }
+
+                    const { data: signedData, error: signedError } = await supabase.storage
+                        .from('pharmacy-docs')
+                        .createSignedUrl(entry, 60 * 30);
+
+                    if (signedError) {
+                        console.error('Signed pharmacy document URL error:', signedError);
+                        return '';
+                    }
+
+                    return signedData?.signedUrl || '';
+                }));
+
+                return {
+                    ...pharmacy,
+                    signed_documents: signedDocuments.filter(Boolean)
+                };
+            }));
+
+            setPharmacies(pharmaciesWithSignedDocs);
         } catch (error) {
             console.error('Error fetching pharmacies:', error);
             alert('Failed to load data');
@@ -110,9 +140,9 @@ const Pharmacies = () => {
                                             </div>
                                         </td>
                                         <td className="px-6 py-4">
-                                            {pharmacy.documents_url ? (
+                                            {pharmacy.signed_documents?.length ? (
                                                 <div className="flex flex-wrap gap-2">
-                                                    {pharmacy.documents_url.split(',').map((url, index) => (
+                                                    {pharmacy.signed_documents.map((url, index) => (
                                                         <a
                                                             key={index}
                                                             href={url}

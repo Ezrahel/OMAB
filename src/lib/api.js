@@ -56,35 +56,12 @@ export const api = {
 
     // Orders
     orders: {
-        async create(orderData, items) {
-            const { data: order, error: orderError } = await supabase
-                .from('orders')
-                .insert([orderData])
-                .select()
-                .single();
-
-            if (orderError) throw orderError;
-
-            const orderItems = items.map(item => ({
-                order_id: order.id,
-                product_id: item.product_id,
-                quantity: item.quantity,
-                unit_price: item.unit_price
-            }));
-
-            const { error: itemsError } = await supabase
-                .from('order_items')
-                .insert(orderItems);
-
-            if (itemsError) throw itemsError;
-            return order;
-        },
         async getByUser(userId, role) {
             const query = supabase
                 .from('orders')
                 .select(`
                     *,
-                    pharmacy:pharmacies(name),
+                    pharmacy:pharmacies(id, name),
                     items:order_items(
                         *,
                         product:products(name, image_url)

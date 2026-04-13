@@ -46,7 +46,7 @@ const CartDrawer = () => {
                                 </div>
                             ) : (
                                 cart.map((item) => (
-                                    <div key={item.id} className="flex gap-4 group">
+                                    <div key={item.cart_key} className="flex gap-4 group">
                                         <div className="w-20 h-20 bg-gray-50 rounded-2xl overflow-hidden border border-gray-100 p-2 flex-shrink-0">
                                             <img src={item.image || '/placeholder-med.jpg'} alt={item.name} className="w-full h-full object-contain" />
                                         </div>
@@ -54,7 +54,7 @@ const CartDrawer = () => {
                                             <div className="flex justify-between items-start">
                                                 <h4 className="font-bold text-gray-800 text-sm line-clamp-1">{item.name}</h4>
                                                 <button 
-                                                    onClick={() => removeFromCart(item.id)}
+                                                    onClick={() => removeFromCart(item.cart_key)}
                                                     className="text-gray-300 hover:text-red-500 transition-colors"
                                                 >
                                                     <Trash2 size={16} />
@@ -65,14 +65,14 @@ const CartDrawer = () => {
                                             <div className="flex items-center justify-between mt-3">
                                                 <div className="flex items-center gap-3 bg-gray-50 p-1 rounded-xl border border-gray-100/50">
                                                     <button 
-                                                        onClick={() => updateQuantity(item.id, -1)}
+                                                        onClick={() => updateQuantity(item.cart_key, -1)}
                                                         className="w-7 h-7 flex items-center justify-center bg-white rounded-lg text-gray-600 hover:bg-primary hover:text-white transition-all shadow-sm"
                                                     >
                                                         <Minus size={14} />
                                                     </button>
                                                     <span className="text-sm font-black w-4 text-center">{item.quantity}</span>
                                                     <button 
-                                                        onClick={() => updateQuantity(item.id, 1)}
+                                                        onClick={() => updateQuantity(item.cart_key, 1)}
                                                         className="w-7 h-7 flex items-center justify-center bg-white rounded-lg text-gray-600 hover:bg-primary hover:text-white transition-all shadow-sm"
                                                     >
                                                         <Plus size={14} />

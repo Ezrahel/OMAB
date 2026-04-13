@@ -123,7 +123,7 @@ const CustomerOrders = () => {
                                 <div className="flex items-center gap-4 sm:gap-6 lg:gap-12 w-full sm:w-auto flex-wrap">
                                     <div className="text-right">
                                         <p className="text-xs text-gray-400 font-bold uppercase tracking-widest mb-1">Pharmacy</p>
-                                        <p className="font-bold text-gray-800">{order.pharmacies?.name || 'Local Pharmacy'}</p>
+                                        <p className="font-bold text-gray-800">{order.pharmacy?.name || 'Local Pharmacy'}</p>
                                     </div>
                                     <div className="text-right">
                                         <p className="text-xs text-gray-400 font-bold uppercase tracking-widest mb-1">Total Amount</p>

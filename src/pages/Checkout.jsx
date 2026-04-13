@@ -1,12 +1,9 @@
-import { useState, useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useCart } from '../context/CartContext';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { CreditCard, Truck, CheckCircle, Lock, Loader2, AlertCircle, ArrowRight, ArrowLeft, MapPin, ShoppingBag } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { api } from '../lib/api';
 import { usePaystack } from '../hooks/usePaystack';
-import { sendNotification } from '../utils/notifications';
-import { sendEmail, emailTemplates } from '../utils/emails';
 import { supabase } from '../lib/supabase';
 
 /**
@@ -24,7 +21,10 @@ const Checkout = () => {
     const instantProduct = location.state?.product || null;
 
     // Computed items and totals based on flow
-    const activeItems = isInstantBuy && instantProduct ? [instantProduct] : contextCart;
+    const activeItems = useMemo(
+        () => (isInstantBuy && instantProduct ? [instantProduct] : contextCart),
+        [contextCart, instantProduct, isInstantBuy]
+    );
     const activeSubtotal = isInstantBuy && instantProduct 
         ? instantProduct.price * instantProduct.quantity 
         : contextTotal;
@@ -54,8 +54,15 @@ const Checkout = () => {
             if (hasPomItems) {
                 setLoading(true);
                 try {
-                    const prescriptions = await api.prescriptions.getByUser(user.id);
-                    const verifiedRx = prescriptions.filter(rx => rx.status === 'verified');
+                    const { data: prescriptions, error } = await supabase
+                        .from('prescriptions')
+                        .select('id, status')
+                        .eq('customer_id', user.id)
+                        .eq('status', 'verified');
+
+                    if (error) throw error;
+
+                    const verifiedRx = prescriptions || [];
                     if (verifiedRx.length === 0) {
                         alert('This order contains Prescription Only Medicines (POM). A verified doctor prescription is required to proceed.');
                         navigate('/customer/prescriptions');
@@ -75,15 +82,43 @@ const Checkout = () => {
 
     const handlePayment = async () => {
         try {
+            const { data: { session } } = await supabase.auth.getSession();
+            if (!session?.access_token) {
+                navigate('/login');
+                return;
+            }
+
+            const checkoutResponse = await fetch('/api/checkout-session', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${session.access_token}`
+                },
+                body: JSON.stringify({
+                    items: activeItems.map(item => ({
+                        inventory_id: item.inventory_id,
+                        product_id: item.product_id || item.id,
+                        quantity: item.quantity
+                    }))
+                })
+            });
+
+            const checkout = await checkoutResponse.json();
+            if (!checkoutResponse.ok) {
+                throw new Error(checkout.message || 'Unable to prepare checkout.');
+            }
+
             await initializePayment({
                 email: user.email,
-                amount: Math.round(finalTotal * 100), // Amount in kobo
+                amount: checkout.amount_kobo,
+                reference: checkout.reference,
                 metadata: {
                     cart_items: activeItems.length,
                     user_id: user.id,
+                    checkout_reference: checkout.reference,
                     custom_fields: [
-                        { display_name: "Cart Total", variable_name: "subtotal", value: activeSubtotal },
-                        { display_name: "Shipping", variable_name: "shipping", value: deliveryFee },
+                        { display_name: "Cart Total", variable_name: "subtotal", value: checkout.subtotal },
+                        { display_name: "Shipping", variable_name: "shipping", value: checkout.deliveryFee },
                         { display_name: "Purchase Type", variable_name: "type", value: isInstantBuy ? "Instant Buy" : "Regular Cart" }
                     ]
                 },
@@ -103,69 +138,36 @@ const Checkout = () => {
     const finalizeOrder = async (ref) => {
         setLoading(true);
         try {
-            // Idempotency check: Does this transaction already have an order?
-            const { data: existingOrder } = await supabase
-                .from('orders')
-                .select('id')
-                .eq('payment_ref', ref)
-                .maybeSingle();
-
-            if (existingOrder) {
-                console.log('Order already exists for this reference, skipping creation.');
-                setOrderRef(existingOrder.id.slice(0, 8).toUpperCase());
-                setSuccess(true);
-                if (!isInstantBuy) clearCart();
-                return;
+            const { data: { session } } = await supabase.auth.getSession();
+            if (!session?.access_token) {
+                throw new Error('Your session expired. Please sign in again.');
             }
 
-            // Atomically create order and items
-            const orderData = {
-                customer_id: user.id,
-                pharmacy_id: activeItems[0].pharmacy_id,
-                total_amount: finalTotal,
-                shipping_address: address,
-                status: 'pending',
-                payment_status: 'paid',
-                payment_ref: ref
-            };
-
-            const orderItems = activeItems.map(item => ({
-                product_id: item.product_id || item.id,
-                quantity: item.quantity,
-                unit_price: item.price
-            }));
-
-            console.log('Finalizing Order:', orderData);
-            const order = await api.orders.create(orderData, orderItems);
-            console.log('Order Created Successfully:', order.id);
-            
-            // Link transaction to order for complete audit trail
-            await supabase
-                .from('payment_transactions')
-                .update({ order_id: order.id })
-                .eq('reference', ref);
-
-            // Post-success asynchronous actions
-            await sendNotification({
-                userId: orderData.pharmacy_id,
-                title: 'New Order Received',
-                message: `Order #${order.id.slice(0, 8)} has been placed and paid for.`,
-                type: 'order',
-                link: '/pharmacy/orders'
+            const finalizeResponse = await fetch('/api/finalize-order', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${session.access_token}`
+                },
+                body: JSON.stringify({
+                    reference: ref,
+                    shippingAddress: address
+                })
             });
 
-            // Send confirmation email to customer
-            const orderShortId = order.id.slice(0, 8).toUpperCase();
-            const { subject, html } = emailTemplates.orderConfirmation(orderShortId, finalTotal);
-            await sendEmail({ to: user.email, subject, html });
+            const finalizeResult = await finalizeResponse.json();
+            if (!finalizeResponse.ok) {
+                throw new Error(finalizeResult.message || 'Order finalization failed.');
+            }
+
+            const order = finalizeResult.order;
 
             setOrderRef(order.id.slice(0, 8).toUpperCase());
             setSuccess(true);
             if (!isInstantBuy) clearCart();
         } catch (error) {
             console.error('Consistency Error:', error);
-            // In a real system, we'd trigger a reconciliation job here
-            alert('Payment successful but order creation failed. Please provide your reference: ' + ref);
+            alert(error.message || ('Payment succeeded but order creation failed. Please provide your reference: ' + ref));
         } finally {
             setLoading(false);
         }

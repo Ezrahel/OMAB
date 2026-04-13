@@ -1,8 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
-import { ShoppingBag, Clock, CheckCircle, XCircle, Loader2, Search, Filter, Eye, FileText, AlertCircle } from 'lucide-react';
+import { ShoppingBag, Loader2, FileText, AlertCircle } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../context/AuthContext';
-import { sendNotification } from '../../utils/notifications';
 
 const PharmacyOrders = () => {
     const { profile } = useAuth();
@@ -15,32 +14,26 @@ const PharmacyOrders = () => {
         try {
             setLoading(true);
             const { data, error } = await supabase
-                .from('order_items')
+                .from('orders')
                 .select(`
                     *,
-                    order:orders(*, customer:profiles(*)),
-                    product:products(*)
+                    customer:profiles(*),
+                    items:order_items(
+                        *,
+                        product:products(*)
+                    )
                 `)
                 .eq('pharmacy_id', profile.id)
                 .order('created_at', { ascending: false });
 
             if (error) throw error;
-
-            // Group by order ID since order_items are per product
-            const grouped = data.reduce((acc, item) => {
-                if (!acc[item.order_id]) {
-                    acc[item.order_id] = {
-                        ...item.order,
-                        items: [],
-                        total_pharmacy_amount: 0
-                    };
-                }
-                acc[item.order_id].items.push(item);
-                acc[item.order_id].total_pharmacy_amount += (item.price * item.quantity);
-                return acc;
-            }, {});
-
-            setOrders(Object.values(grouped));
+            setOrders((data || []).map(order => ({
+                ...order,
+                total_pharmacy_amount: (order.items || []).reduce(
+                    (total, item) => total + (Number(item.unit_price) * item.quantity),
+                    0
+                )
+            })));
         } catch (error) {
             console.error('Error fetching orders:', error);
         } finally {
@@ -56,27 +49,30 @@ const PharmacyOrders = () => {
 
     const updateOrderStatus = async (orderId, newStatus) => {
         try {
-            const { error } = await supabase
-                .from('orders')
-                .update({ status: newStatus })
-                .eq('id', orderId);
+            const { data: { session } } = await supabase.auth.getSession();
+            if (!session?.access_token) {
+                throw new Error('Your session expired. Please sign in again.');
+            }
 
-            if (error) throw error;
-
-            // Notify customer
-            await sendNotification({
-                userId: selectedOrder.customer_id,
-                title: 'Order Status Updated',
-                message: `Your order #${orderId.slice(0, 8)} is now ${newStatus}.`,
-                type: 'order',
-                link: '/customer/orders'
+            const response = await fetch(`/api/orders/${orderId}/status`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${session.access_token}`
+                },
+                body: JSON.stringify({ status: newStatus })
             });
+
+            const result = await response.json();
+            if (!response.ok) {
+                throw new Error(result.message || 'Failed to update status');
+            }
 
             await fetchOrders();
             setSelectedOrder(null);
         } catch (error) {
             console.error('Error updating order:', error);
-            alert('Failed to update status');
+            alert(error.message || 'Failed to update status');
         }
     };
 
@@ -94,7 +90,7 @@ const PharmacyOrders = () => {
                     <p className="text-gray-500 text-sm">Track and process your incoming medicine orders</p>
                 </div>
                 <div className="flex gap-2 bg-white/50 p-1 rounded-2xl border border-gray-100 shadow-sm overflow-x-auto">
-                    {['all', 'pending', 'processing', 'completed', 'cancelled'].map(s => (
+                    {['all', 'pending', 'processing', 'delivered', 'cancelled'].map(s => (
                         <button
                             key={s}
                             onClick={() => setFilter(s)}
@@ -117,7 +113,7 @@ const PharmacyOrders = () => {
                             <div
                                 key={order.id}
                                 onClick={() => setSelectedOrder(order)}
-                                className={`glass-card p-6 cursor-pointer transition-all hover:translate-x-1 group border-l-4 ${order.status === 'completed' ? 'border-l-green-500' :
+                                className={`glass-card p-6 cursor-pointer transition-all hover:translate-x-1 group border-l-4 ${order.status === 'delivered' ? 'border-l-green-500' :
                                         order.status === 'pending' ? 'border-l-amber-500' :
                                             order.status === 'cancelled' ? 'border-l-red-500' : 'border-l-primary'
                                     } ${selectedOrder?.id === order.id ? 'ring-2 ring-primary shadow-xl' : ''}`}
@@ -136,7 +132,7 @@ const PharmacyOrders = () => {
                                     </div>
                                     <div className="text-right">
                                         <p className="text-xs text-gray-400 font-medium mb-1">{new Date(order.created_at).toLocaleDateString()}</p>
-                                        <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ${order.status === 'completed' ? 'bg-green-50 text-green-600' :
+                                        <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ${order.status === 'delivered' ? 'bg-green-50 text-green-600' :
                                                 order.status === 'pending' ? 'bg-amber-50 text-amber-600' :
                                                     'bg-blue-50 text-primary'
                                             }`}>
@@ -182,14 +178,14 @@ const PharmacyOrders = () => {
                                             <div key={idx} className="flex justify-between text-sm">
                                                 <div>
                                                     <p className="font-bold text-gray-800">{item.product.name}</p>
-                                                    <p className="text-[10px] text-gray-400">Qty: {item.quantity} × ₦{item.price.toLocaleString()}</p>
+                                                    <p className="text-[10px] text-gray-400">Qty: {item.quantity} × ₦{Number(item.unit_price).toLocaleString()}</p>
                                                     {item.product.type === 'pom' && (
                                                         <span className="text-[10px] text-red-500 font-bold flex items-center gap-1 mt-1">
                                                             <FileText size={10} /> POM Verification Needed
                                                         </span>
                                                     )}
                                                 </div>
-                                                <span className="font-black text-gray-700">₦{(item.price * item.quantity).toLocaleString()}</span>
+                                                <span className="font-black text-gray-700">₦{(Number(item.unit_price) * item.quantity).toLocaleString()}</span>
                                             </div>
                                         ))}
                                     </div>
@@ -212,9 +208,9 @@ const PharmacyOrders = () => {
                                             className="py-3 bg-blue-50 text-primary text-xs font-black rounded-xl hover:bg-primary hover:text-white transition-all"
                                         >START PROCESSING</button>
                                         <button
-                                            onClick={() => updateOrderStatus(selectedOrder.id, 'completed')}
+                                            onClick={() => updateOrderStatus(selectedOrder.id, 'delivered')}
                                             className="py-3 bg-green-500 text-white text-xs font-black rounded-xl shadow-lg shadow-green-200 hover:-translate-y-1 transition-all"
-                                        >MARK COMPLETED</button>
+                                        >MARK DELIVERED</button>
                                         <button
                                             onClick={() => updateOrderStatus(selectedOrder.id, 'cancelled')}
                                             className="py-3 bg-gray-50 text-gray-400 text-xs font-black rounded-xl hover:bg-red-50 hover:text-red-500 transition-all col-span-2"

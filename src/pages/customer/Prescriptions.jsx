@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
-import { Upload, FileText, CheckCircle, Clock, X, Loader2, AlertCircle } from 'lucide-react';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { Upload, FileText, CheckCircle, Clock, X, Loader2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
 const Prescriptions = () => {
@@ -13,18 +13,18 @@ const Prescriptions = () => {
     const [notes, setNotes] = useState('');
     const fileInputRef = useRef(null);
 
-    useEffect(() => {
-        loadPrescriptions();
-    }, []);
-
-    const loadPrescriptions = async () => {
+    const loadPrescriptions = useCallback(async () => {
         try {
             const data = await fetchPrescriptions();
             setPrescriptions(data);
         } finally {
             setLoading(false);
         }
-    };
+    }, [fetchPrescriptions]);
+
+    useEffect(() => {
+        loadPrescriptions();
+    }, [loadPrescriptions]);
 
     const handleFileChange = (e) => {
         const files = Array.from(e.target.files);
@@ -38,7 +38,7 @@ const Prescriptions = () => {
         try {
             await uploadPrescriptions(selectedFiles, notes);
             setUploadStep(3);
-            loadPrescriptions();
+            await loadPrescriptions();
         } catch (error) {
             console.error(error);
             alert("Failed to upload prescriptions: " + error.message);

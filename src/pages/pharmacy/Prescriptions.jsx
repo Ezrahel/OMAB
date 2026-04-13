@@ -1,11 +1,10 @@
-import { useState, useEffect } from 'react';
-import { FileText, CheckCircle, XCircle, Loader2, Eye, Clock, User, AlertCircle, MessageSquare } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { FileText, Loader2, Eye, Clock } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { sendNotification } from '../../utils/notifications';
-import { sendEmail, emailTemplates } from '../../utils/emails';
+import { supabase } from '../../lib/supabase';
 
 const PharmacyPrescriptions = () => {
-    const { fetchAllPrescriptions, updatePrescriptionStatus } = useAuth();
+    const { fetchAllPrescriptions } = useAuth();
     const [prescriptions, setPrescriptions] = useState([]);
     const [loading, setLoading] = useState(true);
     const [selectedRx, setSelectedRx] = useState(null);
@@ -13,37 +12,40 @@ const PharmacyPrescriptions = () => {
     const [processing, setProcessing] = useState(false);
     const [filter, setFilter] = useState('pending');
 
-    useEffect(() => {
-        loadPrescriptions();
-    }, []);
-
-    const loadPrescriptions = async () => {
+    const loadPrescriptions = useCallback(async () => {
         setLoading(true);
         const data = await fetchAllPrescriptions();
         setPrescriptions(data);
         setLoading(false);
-    };
+    }, [fetchAllPrescriptions]);
+
+    useEffect(() => {
+        loadPrescriptions();
+    }, [loadPrescriptions]);
 
     const handleStatusUpdate = async (id, status) => {
         setProcessing(true);
         try {
-            await updatePrescriptionStatus(id, status, reviewNotes);
-            
-            // Notify customer
-            await sendNotification({
-                userId: selectedRx.customer_id,
-                title: status === 'verified' ? 'Prescription Verified' : 'Prescription Rejected',
-                message: status === 'verified' 
-                    ? 'Your prescription has been approved by the pharmacist.' 
-                    : `Your prescription was rejected. Note: ${reviewNotes || 'Please contact the pharmacy for details.'}`,
-                type: 'prescription',
-                link: '/customer/prescriptions'
+            const { data: { session } } = await supabase.auth.getSession();
+            if (!session?.access_token) {
+                throw new Error('Your session expired. Please sign in again.');
+            }
+
+            const response = await fetch(`/api/prescriptions/${id}/review`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${session.access_token}`
+                },
+                body: JSON.stringify({
+                    status,
+                    notes: reviewNotes
+                })
             });
 
-            // Send Email Notification
-            if (selectedRx.customer?.email) {
-                const { subject, html } = emailTemplates.prescriptionUpdate(status, reviewNotes);
-                await sendEmail({ to: selectedRx.customer.email, subject, html });
+            const result = await response.json();
+            if (!response.ok) {
+                throw new Error(result.message || 'Failed to update prescription status');
             }
 
             await loadPrescriptions();

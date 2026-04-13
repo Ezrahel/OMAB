@@ -65,26 +65,55 @@ const PharmacyInventory = () => {
                 ? newItem.indications.split(',').map(s => s.trim()).filter(s => s !== '')
                 : [];
 
-            // 1. Create/Update product in global catalog
-            const { data: product, error: pError } = await supabase
+            const normalizedName = newItem.name.trim();
+            const normalizedGenericName = newItem.generic_name.trim() || null;
+            const normalizedCategory = newItem.category.trim();
+            const normalizedDosageForm = newItem.dosage_form.trim() || null;
+            const normalizedStrength = newItem.strength.trim() || null;
+
+            const { data: existingProduct, error: existingProductError } = await supabase
                 .from('products')
-                .upsert({
-                    name: newItem.name,
-                    generic_name: newItem.generic_name,
-                    category: newItem.category,
-                    dosage_form: newItem.dosage_form,
-                    strength: newItem.strength,
+                .select('*')
+                .ilike('name', normalizedName)
+                .maybeSingle();
+
+            if (existingProductError) throw existingProductError;
+
+            let product = existingProduct;
+
+            if (product) {
+                const catalogMismatch =
+                    (product.generic_name || null) !== normalizedGenericName ||
+                    (product.category || null) !== normalizedCategory ||
+                    (product.dosage_form || null) !== normalizedDosageForm ||
+                    (product.strength || null) !== normalizedStrength ||
+                    (product.type || 'otc') !== newItem.type;
+
+                if (catalogMismatch) {
+                    throw new Error(`"${normalizedName}" already exists in the shared catalog with different canonical details. Ask an admin to review the catalog entry instead of overwriting it.`);
+                }
+            } else {
+                const { data: insertedProduct, error: insertProductError } = await supabase
+                .from('products')
+                .insert([{
+                    name: normalizedName,
+                    generic_name: normalizedGenericName,
+                    category: normalizedCategory,
+                    dosage_form: normalizedDosageForm,
+                    strength: normalizedStrength,
                     type: newItem.type,
                     target_age: newItem.target_age,
                     indications: indicationsArray,
                     is_bulk_available: newItem.is_bulk_available,
                     bulk_price: newItem.is_bulk_available ? parseFloat(newItem.bulk_price) : null,
-                    bulk_min_quantity: newItem.is_bulk_available ? parseInt(newItem.bulk_min_quantity) : null
-                }, { onConflict: 'name' })
+                    bulk_min_quantity: newItem.is_bulk_available ? parseInt(newItem.bulk_min_quantity, 10) : null
+                }])
                 .select()
                 .single();
 
-            if (pError) throw pError;
+                if (insertProductError) throw insertProductError;
+                product = insertedProduct;
+            }
 
             // 2. Add to pharmacy inventory
             const { error: iError } = await supabase
@@ -92,7 +121,7 @@ const PharmacyInventory = () => {
                 .upsert({
                     pharmacy_id: profile.id,
                     product_id: product.id,
-                    stock_level: parseInt(newItem.stock),
+                    stock_level: parseInt(newItem.stock, 10),
                     price: parseFloat(newItem.price),
                     is_available: true
                 }, { onConflict: 'pharmacy_id, product_id' });

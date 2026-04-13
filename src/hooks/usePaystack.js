@@ -1,5 +1,4 @@
 import { useState, useCallback, useEffect } from 'react';
-import { supabase } from '../lib/supabase';
 
 /**
  * usePaystack Hook
@@ -29,35 +28,12 @@ export const usePaystack = (publicKey) => {
         };
     }, []);
 
-    const initializePayment = useCallback(async ({ email, amount, metadata, onSuccess, onClose }) => {
+    const initializePayment = useCallback(async ({ email, amount, reference, metadata, onSuccess, onClose }) => {
         if (!scriptLoaded || !window.PaystackPop) {
             throw new Error('Payment gateway not ready');
         }
 
         setIsProcessing(true);
-
-        const reference = `OMAB-${Date.now()}-${Math.floor(Math.random() * 1000000)}`;
-
-        // 1. Log transaction initiation in Supabase
-        const { data: transaction, error: txError } = await supabase
-            .from('payment_transactions')
-            .insert([{
-                user_id: (await supabase.auth.getUser()).data.user?.id,
-                amount: amount / 100, // Convert kobo to Naira for DB
-                status: 'initiated',
-                reference,
-                metadata: metadata || {}
-            }])
-            .select()
-            .single();
-
-        if (txError) {
-            console.error('Paystack Transaction Log Error:', txError);
-            setIsProcessing(false);
-            throw new Error(`Payment could not be initialized: ${txError.message}`);
-        }
-
-        console.log('Payment Initialized:', { reference, amount });
 
         const handler = window.PaystackPop.setup({
             key: publicKey,
@@ -83,19 +59,7 @@ export const usePaystack = (publicKey) => {
                         console.log('Verification result:', verifyData);
                         
                         if (verifyData.verified) {
-                            // 3. Atomic update: only if status is 'initiated'
-                            const { error: updateError } = await supabase
-                                .from('payment_transactions')
-                                .update({ 
-                                    status: 'success', 
-                                    gateway_response: verifyData.data 
-                                })
-                                .eq('id', transaction.id)
-                                .eq('status', 'initiated');
-
-                            if (updateError) console.error('Transaction Status Update Failed:', updateError);
-
-                            if (onSuccess) onSuccess(response, transaction.id);
+                            if (onSuccess) onSuccess(response);
                         } else {
                             console.error('Payment verification failed:', verifyData.message);
                             alert(`Payment Verification Failed: ${verifyData.message}`);
@@ -111,11 +75,6 @@ export const usePaystack = (publicKey) => {
             },
             onClose: () => {
                 setIsProcessing(false);
-                supabase
-                    .from('payment_transactions')
-                    .update({ status: 'abandoned' })
-                    .eq('id', transaction.id)
-                    .then();
                 if (onClose) onClose();
             }
         });

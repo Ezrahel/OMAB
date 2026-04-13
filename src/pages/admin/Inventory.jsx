@@ -42,20 +42,48 @@ const Inventory = () => {
         e.preventDefault();
         setActionLoading(true);
         try {
-            // 1. Create product in global catalog first (or check if exists)
-            const { data: product, error: pError } = await supabase
+            const normalizedName = newItem.name.trim();
+            const normalizedGenericName = newItem.generic_name.trim() || null;
+            const normalizedCategory = newItem.category.trim();
+            const normalizedDosageForm = newItem.dosage_form.trim() || null;
+            const normalizedStrength = newItem.strength.trim() || null;
+
+            const { data: existingProduct, error: existingProductError } = await supabase
                 .from('products')
-                .upsert({
-                    name: newItem.name,
-                    generic_name: newItem.generic_name,
-                    category: newItem.category,
-                    dosage_form: newItem.dosage_form,
-                    strength: newItem.strength
-                }, { onConflict: 'name' })
+                .select('*')
+                .ilike('name', normalizedName)
+                .maybeSingle();
+
+            if (existingProductError) throw existingProductError;
+
+            let product = existingProduct;
+
+            if (product) {
+                const catalogMismatch =
+                    (product.generic_name || null) !== normalizedGenericName ||
+                    (product.category || null) !== normalizedCategory ||
+                    (product.dosage_form || null) !== normalizedDosageForm ||
+                    (product.strength || null) !== normalizedStrength;
+
+                if (catalogMismatch) {
+                    throw new Error(`"${normalizedName}" already exists in the global catalog with different canonical details. Edit the product record directly instead of overwriting it from inventory.`);
+                }
+            } else {
+                const { data: insertedProduct, error: insertProductError } = await supabase
+                .from('products')
+                .insert([{
+                    name: normalizedName,
+                    generic_name: normalizedGenericName,
+                    category: normalizedCategory,
+                    dosage_form: normalizedDosageForm,
+                    strength: normalizedStrength
+                }])
                 .select()
                 .single();
 
-            if (pError) throw pError;
+                if (insertProductError) throw insertProductError;
+                product = insertedProduct;
+            }
 
             // 2. Add to pharmacy inventory
             const { error: iError } = await supabase
@@ -63,7 +91,7 @@ const Inventory = () => {
                 .insert([{
                     pharmacy_id: profile.id,
                     product_id: product.id,
-                    stock_level: parseInt(newItem.stock),
+                    stock_level: parseInt(newItem.stock, 10),
                     price: parseFloat(newItem.price)
                 }]);
 

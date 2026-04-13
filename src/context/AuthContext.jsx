@@ -49,6 +49,36 @@ export const AuthProvider = ({ children }) => {
         };
     }, []);
 
+    const resolvePrescriptionUrls = async (imageUrls) => {
+        if (!imageUrls) return '';
+
+        const rawEntries = imageUrls
+            .split(',')
+            .map((entry) => entry.trim())
+            .filter(Boolean);
+
+        if (rawEntries.length === 0) return '';
+
+        const signedEntries = await Promise.all(rawEntries.map(async (entry) => {
+            if (entry.startsWith('http://') || entry.startsWith('https://')) {
+                return entry;
+            }
+
+            const { data, error } = await supabase.storage
+                .from('prescriptions')
+                .createSignedUrl(entry, 60 * 60);
+
+            if (error) {
+                console.error('Signed URL error:', error);
+                return '';
+            }
+
+            return data?.signedUrl || '';
+        }));
+
+        return signedEntries.filter(Boolean).join(',');
+    };
+
     const fetchProfile = async (userId) => {
         if (!userId) return;
         try {
@@ -121,7 +151,7 @@ export const AuthProvider = ({ children }) => {
         const userId = authData.user.id;
 
         // Upload documents
-        const documentUrls = [];
+        const documentPaths = [];
         if (files && files.length > 0) {
             for (const file of files) {
                 const fileExt = file.name.split('.').pop();
@@ -131,10 +161,7 @@ export const AuthProvider = ({ children }) => {
                     .upload(fileName, file);
 
                 if (!uploadError) {
-                    const { data: { publicUrl } } = supabase.storage
-                        .from('pharmacy-docs')
-                        .getPublicUrl(fileName);
-                    documentUrls.push(publicUrl);
+                    documentPaths.push(fileName);
                 }
             }
         }
@@ -147,7 +174,7 @@ export const AuthProvider = ({ children }) => {
             phone: pharmacyData.phone,
             email: email,
             status: 'pending',
-            documents_url: documentUrls.join(',')
+            documents_url: documentPaths.join(',')
         }]);
 
         if (dbError) {
@@ -159,26 +186,31 @@ export const AuthProvider = ({ children }) => {
     };
 
     const createAdminAccount = async (email, password, fullName, role = 'admin') => {
-        // We use a secondary client to avoid logging out the current admin
-        const tempSupabase = createClient(
-            import.meta.env.VITE_SUPABASE_URL,
-            import.meta.env.VITE_SUPABASE_ANON_KEY,
-            { auth: { persistSession: false } }
-        );
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) {
+            throw new Error('Your session expired. Please sign in again.');
+        }
 
-        const { data: authData, error: authError } = await tempSupabase.auth.signUp({
-            email,
-            password,
-            options: { data: { role, full_name: fullName } }
+        const response = await fetch('/api/admin/create-account', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${session.access_token}`
+            },
+            body: JSON.stringify({
+                email,
+                password,
+                fullName,
+                role
+            })
         });
 
-        if (authError) throw authError;
+        const result = await response.json();
+        if (!response.ok) {
+            throw new Error(result.message || 'Failed to create admin account');
+        }
 
-        // Auto-confirm email via RPC
-        const { error: rpcError } = await supabase.rpc('confirm_user_email', { user_email: email });
-        if (rpcError) console.error("Email auto-confirmation failed:", rpcError);
-
-        return authData;
+        return result;
     };
 
     const signOut = async () => {
@@ -230,7 +262,7 @@ export const AuthProvider = ({ children }) => {
     const uploadPrescriptions = async (files, notes = '') => {
         if (!user) throw new Error('You must be logged in to upload prescriptions');
 
-        const documentUrls = [];
+        const documentPaths = [];
         if (files && files.length > 0) {
             for (const file of files) {
                 const fileExt = file.name.split('.').pop();
@@ -244,16 +276,13 @@ export const AuthProvider = ({ children }) => {
                     throw uploadError;
                 }
 
-                const { data: { publicUrl } } = supabase.storage
-                    .from('prescriptions')
-                    .getPublicUrl(fileName);
-                documentUrls.push(publicUrl);
+                documentPaths.push(fileName);
             }
         }
 
         const { data, error: dbError } = await supabase.from('prescriptions').insert([{
             customer_id: user.id,
-            image_urls: documentUrls.join(','),
+            image_urls: documentPaths.join(','),
             notes: notes,
             status: 'pending'
         }]).select();
@@ -278,7 +307,11 @@ export const AuthProvider = ({ children }) => {
             console.error("Fetch prescriptions error:", error);
             return [];
         }
-        return data;
+
+        return Promise.all((data || []).map(async (prescription) => ({
+            ...prescription,
+            image_urls: await resolvePrescriptionUrls(prescription.image_urls)
+        })));
     };
 
     const fetchAllPrescriptions = async () => {
@@ -295,13 +328,17 @@ export const AuthProvider = ({ children }) => {
             console.error("Fetch all prescriptions error:", error);
             return [];
         }
-        return data;
+
+        return Promise.all((data || []).map(async (prescription) => ({
+            ...prescription,
+            image_urls: await resolvePrescriptionUrls(prescription.image_urls)
+        })));
     };
 
     const updatePrescriptionStatus = async (prescriptionId, status, pharmacyNotes = '') => {
         const { data, error } = await supabase
             .from('prescriptions')
-            .update({ status, pharmacist_notes: pharmacyNotes })
+            .update({ status, pharmacist_notes: pharmacyNotes, verified_by: user?.id || null })
             .eq('id', prescriptionId)
             .select();
 
@@ -330,4 +367,5 @@ export const AuthProvider = ({ children }) => {
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => useContext(AuthContext);

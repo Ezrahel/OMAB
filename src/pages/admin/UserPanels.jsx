@@ -17,7 +17,7 @@ import {
     Check
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import PasswordInput, { isPasswordValid } from '../../components/PasswordInput';
+import PasswordInput from '../../components/PasswordInput';
 
 const UserPanels = () => {
     const [loading, setLoading] = useState(true);
