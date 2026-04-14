@@ -272,7 +272,9 @@ const Checkout = () => {
                                 <h2 className="text-2xl font-black text-gray-900">Shipping</h2>
                             </div>
                             <div className="space-y-4">
-                                <textarea 
+                                <textarea
+                                    id="shipping-address"
+                                    name="shipping_address"
                                     value={address}
                                     onChange={(e) => setAddress(e.target.value)}
                                     className="w-full bg-gray-50 border-none rounded-2xl p-6 text-sm font-medium focus:ring-4 ring-primary/10 transition-all outline-none h-32"

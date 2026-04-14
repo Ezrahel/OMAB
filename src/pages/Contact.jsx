@@ -52,22 +52,22 @@ const Contact = () => {
                         <div className="grid md:grid-cols-2 gap-6">
                             <div className="space-y-2">
                                 <label className="text-sm font-medium text-gray-700">First Name</label>
-                                <input type="text" className="input-glass bg-white/50" placeholder="Abimbola" />
+                                <input id="contact-first-name" name="first_name" type="text" className="input-glass bg-white/50" placeholder="Abimbola" />
                             </div>
                             <div className="space-y-2">
                                 <label className="text-sm font-medium text-gray-700">Last Name</label>
-                                <input type="text" className="input-glass bg-white/50" placeholder="Tianah" />
+                                <input id="contact-last-name" name="last_name" type="text" className="input-glass bg-white/50" placeholder="Tianah" />
                             </div>
                         </div>
 
                         <div className="space-y-2">
                             <label className="text-sm font-medium text-gray-700">Email Address</label>
-                            <input type="email" className="input-glass bg-white/50" placeholder="tianah@mail.com" />
+                            <input id="contact-email" name="email" type="email" className="input-glass bg-white/50" placeholder="tianah@mail.com" />
                         </div>
 
                         <div className="space-y-2">
                             <label className="text-sm font-medium text-gray-700">Message</label>
-                            <textarea className="input-glass bg-white/50 min-h-[150px]" placeholder="How can we help you?"></textarea>
+                            <textarea id="contact-message" name="message" className="input-glass bg-white/50 min-h-[150px]" placeholder="How can we help you?"></textarea>
                         </div>
 
                         <button type="button" className="btn btn-primary w-full md:w-auto gap-2">

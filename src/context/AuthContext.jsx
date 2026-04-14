@@ -8,43 +8,80 @@ export const AuthProvider = ({ children }) => {
     const [profile, setProfile] = useState(null);
     const [loading, setLoading] = useState(true);
 
+    const buildFallbackProfile = (authUser, overrides = {}) => {
+        if (!authUser) return null;
+
+        const metadata = authUser.user_metadata || {};
+        const derivedName =
+            metadata.full_name ||
+            metadata.name ||
+            authUser.email?.split('@')[0] ||
+            'User';
+
+        return {
+            id: authUser.id,
+            email: authUser.email,
+            full_name: derivedName,
+            role: metadata.role || 'customer',
+            ...overrides
+        };
+    };
+
     useEffect(() => {
         let mounted = true;
+        let authBootstrapTimeout;
 
-        const initAuth = async () => {
-            try {
-                // 1. Get initial session
-                const { data: { session } } = await supabase.auth.getSession();
-                if (mounted) {
-                    const currentUser = session?.user ?? null;
-                    setUser(currentUser);
-                    if (currentUser) {
-                        fetchProfile(currentUser.id);
-                    }
-                }
-            } catch (err) {
-                console.error("AuthContext: Init error", err);
-            } finally {
-                if (mounted) setLoading(false);
+        const bootstrapAuth = async (currentUser) => {
+            if (!mounted) return;
+
+            setUser(currentUser);
+
+            if (!currentUser) {
+                setProfile(null);
+                setLoading(false);
+                return;
+            }
+
+            await fetchProfile(currentUser.id, currentUser);
+
+            if (mounted) {
+                setLoading(false);
             }
         };
 
-        const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-            if (!mounted) return;
-            const currentUser = session?.user ?? null;
-            setUser(currentUser);
-            if (currentUser) {
-                await fetchProfile(currentUser.id);
-            } else {
-                setProfile(null);
+        const initAuth = async () => {
+            try {
+                const { data: { session } } = await supabase.auth.getSession();
+                await bootstrapAuth(session?.user ?? null);
+            } catch (err) {
+                console.error("AuthContext: Init error", err);
+                if (mounted) {
+                    setUser(null);
+                    setProfile(null);
+                    setLoading(false);
+                }
             }
-            if (mounted) setLoading(false);
+        };
+
+        authBootstrapTimeout = window.setTimeout(() => {
+            if (mounted) {
+                setLoading(false);
+            }
+        }, 5000);
+
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+            const currentUser = session?.user ?? null;
+
+            window.setTimeout(() => {
+                void bootstrapAuth(currentUser);
+            }, 0);
         });
 
-        initAuth();
+        void initAuth();
 
         return () => {
             mounted = false;
+            window.clearTimeout(authBootstrapTimeout);
             subscription.unsubscribe();
         };
     }, []);
@@ -79,25 +116,27 @@ export const AuthProvider = ({ children }) => {
         return signedEntries.filter(Boolean).join(',');
     };
 
-    const fetchProfile = async (userId) => {
-        if (!userId) return;
+    const fetchProfile = async (userId, authUserOverride = null) => {
+        if (!userId) return null;
+
         try {
-            // Fetch both in parallel
+            const authUser = authUserOverride || (await supabase.auth.getUser()).data.user;
+
             const [profileRes, pharmacyRes] = await Promise.all([
-                supabase.from('profiles').select('*').eq('id', userId).single(),
+                supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
                 supabase.from('pharmacies').select('*').eq('user_id', userId).maybeSingle()
             ]);
 
+            if (profileRes.error) throw profileRes.error;
+            if (pharmacyRes.error) throw pharmacyRes.error;
+
             const { data: profileData } = profileRes;
             const { data: pharmacyData } = pharmacyRes;
-
-            // Get role from metadata fallback
-            const { data: { user: authUser } } = await supabase.auth.getUser();
             const metaRole = authUser?.user_metadata?.role;
 
-            let mergedProfile = {
+            let mergedProfile = buildFallbackProfile(authUser, {
                 role: profileData?.role || metaRole || 'customer'
-            };
+            });
 
             if (profileData) {
                 mergedProfile = { ...mergedProfile, ...profileData };
@@ -117,8 +156,12 @@ export const AuthProvider = ({ children }) => {
             }
 
             setProfile(mergedProfile);
+            return mergedProfile;
         } catch (error) {
             console.error('AuthContext: Profile fetch error', error);
+            const fallbackProfile = buildFallbackProfile(authUserOverride, { id: userId });
+            setProfile(fallbackProfile);
+            return fallbackProfile;
         }
     };
 
