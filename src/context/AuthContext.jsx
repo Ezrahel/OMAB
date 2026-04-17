@@ -8,6 +8,48 @@ export const AuthProvider = ({ children }) => {
     const [profile, setProfile] = useState(null);
     const [loading, setLoading] = useState(true);
 
+    const normalizeEmail = (email) => email.trim().toLowerCase();
+
+    const postJson = async (url, payload) => {
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(payload)
+        });
+
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            throw new Error(result.message || 'Request failed');
+        }
+
+        return result;
+    };
+
+    const fileToBase64 = (file) => new Promise((resolve, reject) => {
+        const reader = new FileReader();
+
+        reader.onload = () => {
+            const result = reader.result;
+            if (typeof result !== 'string') {
+                reject(new Error(`Unable to read ${file.name}`));
+                return;
+            }
+
+            const [, base64 = ''] = result.split(',');
+            resolve({
+                name: file.name,
+                type: file.type,
+                size: file.size,
+                base64
+            });
+        };
+
+        reader.onerror = () => reject(new Error(`Unable to read ${file.name}`));
+        reader.readAsDataURL(file);
+    });
+
     const buildFallbackProfile = (authUser, overrides = {}) => {
         if (!authUser) return null;
 
@@ -166,66 +208,71 @@ export const AuthProvider = ({ children }) => {
     };
 
     const signIn = async (email, password) => {
-        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        const normalizedEmail = normalizeEmail(email);
+        const { data, error } = await supabase.auth.signInWithPassword({ email: normalizedEmail, password });
         if (error) throw error;
         return data;
+    };
+
+    const assertEmailAvailable = async (email) => {
+        const normalizedEmail = normalizeEmail(email);
+
+        const [{ data: matchingProfiles, error: profileError }, { data: matchingPharmacies, error: pharmacyError }] = await Promise.all([
+            supabase
+                .from('profiles')
+                .select('id')
+                .ilike('email', normalizedEmail)
+                .limit(1),
+            supabase
+                .from('pharmacies')
+                .select('id')
+                .ilike('email', normalizedEmail)
+                .limit(1)
+        ]);
+
+        if (profileError) throw profileError;
+        if (pharmacyError) throw pharmacyError;
+
+        if ((matchingProfiles?.length || 0) > 0 || (matchingPharmacies?.length || 0) > 0) {
+            throw new Error('This email is already registered. Please sign in or use a different email.');
+        }
+
+        return normalizedEmail;
     };
 
     const signUpCustomer = async (email, password, fullName) => {
-        const { data, error } = await supabase.auth.signUp({
-            email,
+        const normalizedEmail = await assertEmailAvailable(email);
+        return postJson('/api/auth/register-customer', {
+            email: normalizedEmail,
             password,
-            options: { data: { full_name: fullName, role: 'customer' } }
+            fullName
         });
-        if (error) throw error;
-        return data;
     };
 
     const signUpPharmacy = async (email, password, pharmacyData, files) => {
-        const { data: authData, error: authError } = await supabase.auth.signUp({
-            email,
+        const normalizedEmail = await assertEmailAvailable(email);
+        const documents = await Promise.all((files || []).map(fileToBase64));
+
+        return postJson('/api/auth/register-pharmacy', {
+            email: normalizedEmail,
             password,
-            options: { data: { role: 'pharmacy', full_name: pharmacyData.pharmacyName } }
+            pharmacyData: {
+                ...pharmacyData,
+                email: normalizedEmail
+            },
+            documents
         });
+    };
 
-        if (authError) throw authError;
-        if (!authData.user) return authData;
+    const resetPassword = async (email) => {
+        const normalizedEmail = normalizeEmail(email);
+        return postJson('/api/auth/reset-password', { email: normalizedEmail });
+    };
 
-        const userId = authData.user.id;
-
-        // Upload documents
-        const documentPaths = [];
-        if (files && files.length > 0) {
-            for (const file of files) {
-                const fileExt = file.name.split('.').pop();
-                const fileName = `${userId}/${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExt}`;
-                const { error: uploadError } = await supabase.storage
-                    .from('pharmacy-docs')
-                    .upload(fileName, file);
-
-                if (!uploadError) {
-                    documentPaths.push(fileName);
-                }
-            }
-        }
-
-        const { error: dbError } = await supabase.from('pharmacies').insert([{
-            user_id: userId,
-            name: pharmacyData.pharmacyName,
-            license_number: pharmacyData.licenseNumber,
-            address: pharmacyData.address,
-            phone: pharmacyData.phone,
-            email: email,
-            status: 'pending',
-            documents_url: documentPaths.join(',')
-        }]);
-
-        if (dbError) {
-            console.error("Pharmacy registration DB error:", dbError);
-            throw dbError;
-        }
-
-        return authData;
+    const updatePassword = async (password) => {
+        const { data, error } = await supabase.auth.updateUser({ password });
+        if (error) throw error;
+        return data;
     };
 
     const createAdminAccount = async (email, password, fullName, role = 'admin') => {
@@ -396,6 +443,8 @@ export const AuthProvider = ({ children }) => {
         signIn,
         signUpCustomer,
         signUpPharmacy,
+        resetPassword,
+        updatePassword,
         signOut,
         updateProfile,
         uploadAvatar,
