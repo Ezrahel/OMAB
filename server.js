@@ -124,6 +124,27 @@ const getGeneratedActionLink = (linkData) =>
 const encodeStoragePathSegment = (value) =>
   String(value || 'file').replace(/[^a-zA-Z0-9._-]/g, '_');
 
+const DUPLICATE_EMAIL_MESSAGE = 'This email is already registered. Please sign in or use a different email.';
+
+const isDuplicateEmailError = (error) => {
+  const message = String(error?.message || '').toLowerCase();
+  return (
+    error?.code === '23505' ||
+    message.includes('already registered') ||
+    message.includes('user already registered') ||
+    message.includes('duplicate key value violates unique constraint') ||
+    message.includes('duplicate') && message.includes('email')
+  );
+};
+
+const toRegistrationErrorMessage = (error, fallbackMessage) => {
+  if (isDuplicateEmailError(error)) {
+    return DUPLICATE_EMAIL_MESSAGE;
+  }
+
+  return error?.message || fallbackMessage;
+};
+
 const assertEmailAvailable = async (supabase, email) => {
   const [{ data: matchingProfiles, error: profileError }, { data: matchingPharmacies, error: pharmacyError }] = await Promise.all([
     supabase
@@ -143,7 +164,7 @@ const assertEmailAvailable = async (supabase, email) => {
   }
 
   if ((matchingProfiles?.length || 0) > 0 || (matchingPharmacies?.length || 0) > 0) {
-    throw new Error('This email is already registered. Please sign in or use a different email.');
+    throw new Error(DUPLICATE_EMAIL_MESSAGE);
   }
 };
 
@@ -655,7 +676,7 @@ app.post('/api/auth/register-customer', async (req, res) => {
 
     return res.status(201).json({ success: true });
   } catch (error) {
-    return res.status(400).json({ message: error.message || 'Unable to register account' });
+    return res.status(400).json({ message: toRegistrationErrorMessage(error, 'Unable to register account') });
   }
 });
 
@@ -741,7 +762,7 @@ app.post('/api/auth/register-pharmacy', async (req, res) => {
       }
     }
 
-    return res.status(400).json({ message: error.message || 'Unable to register pharmacy account' });
+    return res.status(400).json({ message: toRegistrationErrorMessage(error, 'Unable to register pharmacy account') });
   }
 });
 

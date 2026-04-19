@@ -1,17 +1,81 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Lock, ArrowRight, Loader2, CheckCircle2 } from 'lucide-react';
+import { Lock, ArrowRight, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import PasswordInput, { isPasswordValid } from '../components/PasswordInput';
+import { supabase } from '../lib/supabase';
 
 const ResetPassword = () => {
     const navigate = useNavigate();
-    const { updatePassword } = useAuth();
+    const { updatePassword, signOut, isRecoverySession } = useAuth();
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
     const [success, setSuccess] = useState(false);
+    const [preparingSession, setPreparingSession] = useState(true);
+    const [linkError, setLinkError] = useState(null);
+
+    useEffect(() => {
+        let active = true;
+
+        const prepareRecoverySession = async () => {
+            const currentUrl = new URL(window.location.href);
+            const hashParams = new URLSearchParams(currentUrl.hash.replace(/^#/, ''));
+            const queryParams = currentUrl.searchParams;
+            const code = queryParams.get('code');
+            const accessToken = hashParams.get('access_token');
+            const refreshToken = hashParams.get('refresh_token');
+            const recoveryType = hashParams.get('type') || queryParams.get('type');
+
+            try {
+                let sessionReady = isRecoverySession;
+
+                if (!sessionReady && code) {
+                    const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+                    if (exchangeError) throw exchangeError;
+                    sessionReady = true;
+                } else if (!sessionReady && accessToken && refreshToken) {
+                    const { error: sessionError } = await supabase.auth.setSession({
+                        access_token: accessToken,
+                        refresh_token: refreshToken
+                    });
+
+                    if (sessionError) throw sessionError;
+                    sessionReady = true;
+                }
+
+                if (!sessionReady) {
+                    const { data: { session } } = await supabase.auth.getSession();
+                    sessionReady = Boolean(session) && (isRecoverySession || recoveryType === 'recovery');
+                }
+
+                if (!sessionReady) {
+                    throw new Error('This password reset link is invalid or has expired. Please request a new one.');
+                }
+
+                window.history.replaceState({}, document.title, currentUrl.pathname);
+
+                if (active) {
+                    setLinkError(null);
+                }
+            } catch (err) {
+                if (active) {
+                    setLinkError(err.message || 'Unable to verify your password reset link.');
+                }
+            } finally {
+                if (active) {
+                    setPreparingSession(false);
+                }
+            }
+        };
+
+        void prepareRecoverySession();
+
+        return () => {
+            active = false;
+        };
+    }, [isRecoverySession]);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -29,6 +93,7 @@ const ResetPassword = () => {
 
         try {
             await updatePassword(password);
+            await signOut();
             setSuccess(true);
             setTimeout(() => navigate('/login'), 3000);
         } catch (err) {
@@ -61,7 +126,23 @@ const ResetPassword = () => {
                         <p className="text-gray-500">Please enter your new password below.</p>
                     </div>
 
-                    {success ? (
+                    {preparingSession ? (
+                        <div className="text-center py-10 text-gray-600">
+                            <Loader2 className="mx-auto mb-4 animate-spin text-primary" size={32} />
+                            <p>Preparing your secure reset session...</p>
+                        </div>
+                    ) : linkError ? (
+                        <div className="text-center py-6">
+                            <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-6">
+                                <AlertCircle size={32} />
+                            </div>
+                            <h3 className="text-xl font-bold text-gray-900 mb-2">Reset Link Unavailable</h3>
+                            <p className="text-gray-600 mb-8">{linkError}</p>
+                            <Link to="/forgot-password" className="btn btn-primary w-full py-4 rounded-xl flex items-center justify-center gap-2">
+                                Request New Link
+                            </Link>
+                        </div>
+                    ) : success ? (
                         <div className="text-center py-6">
                             <div className="w-16 h-16 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-6">
                                 <CheckCircle2 size={32} />

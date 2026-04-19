@@ -7,6 +7,7 @@ export const AuthProvider = ({ children }) => {
     const [user, setUser] = useState(null);
     const [profile, setProfile] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [isRecoverySession, setIsRecoverySession] = useState(false);
 
     const normalizeEmail = (email) => email.trim().toLowerCase();
 
@@ -111,8 +112,14 @@ export const AuthProvider = ({ children }) => {
             }
         }, 5000);
 
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
             const currentUser = session?.user ?? null;
+
+            if (event === 'PASSWORD_RECOVERY') {
+                setIsRecoverySession(true);
+            } else if (event === 'SIGNED_OUT') {
+                setIsRecoverySession(false);
+            }
 
             window.setTimeout(() => {
                 void bootstrapAuth(currentUser);
@@ -440,6 +447,7 @@ export const AuthProvider = ({ children }) => {
         user,
         profile,
         loading,
+        isRecoverySession,
         signIn,
         signUpCustomer,
         signUpPharmacy,
