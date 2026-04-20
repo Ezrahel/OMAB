@@ -69,8 +69,12 @@ const getAccessToken = (req) => {
 
 const sendResendEmail = async ({ to, subject, html }) => {
   const resendApiKey = process.env.RESEND_API_KEY;
-  if (!resendApiKey || !to || !subject || !html) {
-    return;
+  if (!resendApiKey) {
+    throw new Error('Transactional email delivery is not configured. Set RESEND_API_KEY to send order and prescription emails.');
+  }
+
+  if (!to || !subject || !html) {
+    throw new Error('Transactional email payload is incomplete.');
   }
 
   const recipients = Array.isArray(to) ? to : [to];
@@ -81,7 +85,7 @@ const sendResendEmail = async ({ to, subject, html }) => {
       Authorization: `Bearer ${resendApiKey}`,
     },
     body: JSON.stringify({
-      from: 'OMAB Pharma <devreel024@gmail.com>',
+      from: process.env.RESEND_FROM_EMAIL || 'OMAB Pharma <onboarding@resend.dev>',
       to: recipients,
       subject,
       html,
@@ -90,7 +94,7 @@ const sendResendEmail = async ({ to, subject, html }) => {
 
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw new Error(data.message || 'Failed to send email');
+    throw new Error(data.message || 'Failed to send transactional email');
   }
 };
 
@@ -114,17 +118,12 @@ const getAppBaseUrl = (req) => {
 
 const getAuthRedirectUrl = (req, pathname) => `${getAppBaseUrl(req)}${pathname}`;
 
-const getGeneratedActionLink = (linkData) =>
-  linkData?.properties?.action_link ||
-  linkData?.properties?.actionLink ||
-  linkData?.action_link ||
-  linkData?.actionLink ||
-  null;
-
 const encodeStoragePathSegment = (value) =>
   String(value || 'file').replace(/[^a-zA-Z0-9._-]/g, '_');
 
 const DUPLICATE_EMAIL_MESSAGE = 'This email is already registered. Please sign in or use a different email.';
+const GENERIC_RESET_MESSAGE = 'If an account with that email exists, a password reset link will be sent shortly.';
+const RESET_SERVICE_UNAVAILABLE_MESSAGE = 'We could not send a password reset email right now. Please try again shortly.';
 
 const isDuplicateEmailError = (error) => {
   const message = String(error?.message || '').toLowerCase();
@@ -143,6 +142,16 @@ const toRegistrationErrorMessage = (error, fallbackMessage) => {
   }
 
   return error?.message || fallbackMessage;
+};
+
+const isUserLookupError = (error) => {
+  const message = String(error?.message || '').toLowerCase();
+  return (
+    message.includes('user not found') ||
+    message.includes('email not found') ||
+    message.includes('unable to find user') ||
+    message.includes('no user found')
+  );
 };
 
 const assertEmailAvailable = async (supabase, email) => {
@@ -192,6 +201,35 @@ const uploadPharmacyDocument = async (supabase, userId, document, index) => {
   }
 
   return storagePath;
+};
+
+const cleanupPharmacySignupArtifacts = async (supabase, { userId, documentPaths = [] }) => {
+  const cleanupErrors = [];
+
+  if (documentPaths.length > 0) {
+    const { error } = await supabase.storage.from('pharmacy-docs').remove(documentPaths);
+    if (error) {
+      cleanupErrors.push(`document cleanup failed: ${error.message}`);
+    }
+  }
+
+  if (userId) {
+    const { error: pharmacyDeleteError } = await supabase
+      .from('pharmacies')
+      .delete()
+      .eq('user_id', userId);
+
+    if (pharmacyDeleteError) {
+      cleanupErrors.push(`pharmacy cleanup failed: ${pharmacyDeleteError.message}`);
+    }
+
+    const { error: userDeleteError } = await supabase.auth.admin.deleteUser(userId);
+    if (userDeleteError) {
+      cleanupErrors.push(`auth cleanup failed: ${userDeleteError.message}`);
+    }
+  }
+
+  return cleanupErrors;
 };
 
 const getAuthenticatedContext = async (req) => {
@@ -642,37 +680,26 @@ app.post('/api/auth/register-customer', async (req, res) => {
   try {
     const normalizedEmail = normalizeEmail(email);
     const adminSupabase = createServiceRoleSupabaseClient();
+    const anonSupabase = createAnonSupabaseClient();
 
     await assertEmailAvailable(adminSupabase, normalizedEmail);
 
-    const { data, error } = await adminSupabase.auth.admin.generateLink({
-      type: 'signup',
+    const { data, error } = await anonSupabase.auth.signUp({
       email: normalizedEmail,
       password,
-      data: { full_name: fullName, role: 'customer' },
-      redirectTo: getAuthRedirectUrl(req, '/customer'),
+      options: {
+        data: { full_name: fullName, role: 'customer' },
+        emailRedirectTo: getAuthRedirectUrl(req, '/customer'),
+      },
     });
 
     if (error) {
       throw new Error(error.message);
     }
 
-    const confirmationUrl = getGeneratedActionLink(data);
-    if (!confirmationUrl) {
-      throw new Error('Confirmation link generation failed.');
+    if (!data?.user) {
+      throw new Error('Account creation did not complete successfully.');
     }
-
-    const { subject, html } = emailTemplates.signupConfirmation({
-      fullName,
-      confirmationUrl,
-      role: 'customer',
-    });
-
-    await sendResendEmail({
-      to: normalizedEmail,
-      subject,
-      html,
-    });
 
     return res.status(201).json({ success: true });
   } catch (error) {
@@ -694,31 +721,32 @@ app.post('/api/auth/register-pharmacy', async (req, res) => {
 
   const normalizedEmail = normalizeEmail(email);
   const adminSupabase = createServiceRoleSupabaseClient();
+  const anonSupabase = createAnonSupabaseClient();
   let createdUserId = null;
+  let documentPaths = [];
 
   try {
     await assertEmailAvailable(adminSupabase, normalizedEmail);
 
-    const { data, error } = await adminSupabase.auth.admin.generateLink({
-      type: 'signup',
+    const { data, error } = await anonSupabase.auth.signUp({
       email: normalizedEmail,
       password,
-      data: { role: 'pharmacy', full_name: pharmacyName },
-      redirectTo: getAuthRedirectUrl(req, '/pharmacy'),
+      options: {
+        data: { role: 'pharmacy', full_name: pharmacyName },
+        emailRedirectTo: getAuthRedirectUrl(req, '/pharmacy'),
+      },
     });
 
     if (error) {
       throw new Error(error.message);
     }
 
-    const confirmationUrl = getGeneratedActionLink(data);
     createdUserId = data?.user?.id || null;
 
-    if (!confirmationUrl || !createdUserId) {
-      throw new Error('Pharmacy account creation did not return the expected confirmation details.');
+    if (!createdUserId) {
+      throw new Error('Pharmacy account creation did not return the expected user details.');
     }
 
-    const documentPaths = [];
     for (const [index, document] of documents.entries()) {
       const storagePath = await uploadPharmacyDocument(adminSupabase, createdUserId, document, index);
       documentPaths.push(storagePath);
@@ -741,24 +769,19 @@ app.post('/api/auth/register-pharmacy', async (req, res) => {
       throw new Error(pharmacyInsertError.message || 'Unable to store pharmacy profile.');
     }
 
-    const { subject, html } = emailTemplates.signupConfirmation({
-      fullName: pharmacyName,
-      confirmationUrl,
-      role: 'pharmacy',
-    });
-
-    await sendResendEmail({
-      to: normalizedEmail,
-      subject,
-      html,
-    });
-
     return res.status(201).json({ success: true, userId: createdUserId });
   } catch (error) {
     if (createdUserId) {
-      const { error: rollbackError } = await adminSupabase.auth.admin.deleteUser(createdUserId);
-      if (rollbackError) {
-        console.error('Pharmacy signup rollback failed:', rollbackError);
+      const cleanupErrors = await cleanupPharmacySignupArtifacts(adminSupabase, {
+        userId: createdUserId,
+        documentPaths,
+      });
+
+      if (cleanupErrors.length > 0) {
+        console.error('Pharmacy signup rollback failed:', cleanupErrors);
+        return res.status(500).json({
+          message: 'We could not complete pharmacy registration cleanly. Please contact support before trying again.',
+        });
       }
     }
 
@@ -775,33 +798,25 @@ app.post('/api/auth/reset-password', async (req, res) => {
 
   try {
     const normalizedEmail = normalizeEmail(email);
-    const adminSupabase = createServiceRoleSupabaseClient();
+    const anonSupabase = createAnonSupabaseClient();
 
-    const { data, error } = await adminSupabase.auth.admin.generateLink({
-      type: 'recovery',
-      email: normalizedEmail,
+    const { error } = await anonSupabase.auth.resetPasswordForEmail(normalizedEmail, {
       redirectTo: getAuthRedirectUrl(req, '/reset-password'),
     });
 
+    if (error && isUserLookupError(error)) {
+      return res.json({ success: true, message: GENERIC_RESET_MESSAGE });
+    }
+
     if (error) {
-      throw new Error(error.message);
+      console.error('Password reset request error:', error);
+      return res.status(503).json({ message: RESET_SERVICE_UNAVAILABLE_MESSAGE });
     }
 
-    const resetUrl = getGeneratedActionLink(data);
-    if (!resetUrl) {
-      throw new Error('Password reset link generation failed.');
-    }
-
-    const { subject, html } = emailTemplates.passwordReset({ resetUrl });
-    await sendResendEmail({
-      to: normalizedEmail,
-      subject,
-      html,
-    });
-
-    return res.json({ success: true });
+    return res.json({ success: true, message: GENERIC_RESET_MESSAGE });
   } catch (error) {
-    return res.status(400).json({ message: error.message || 'Unable to send password reset email' });
+    console.error('Password reset handler error:', error);
+    return res.status(503).json({ message: RESET_SERVICE_UNAVAILABLE_MESSAGE });
   }
 });
 
@@ -817,31 +832,25 @@ app.post('/api/admin/create-account', async (req, res) => {
     if (authContext.status) {
       return res.status(authContext.status).json(authContext.body);
     }
-    const { supabase, profile } = authContext;
+    const { profile } = authContext;
+    const adminSupabase = createServiceRoleSupabaseClient();
     const normalizedEmail = normalizeEmail(email);
 
     if (!profile?.is_superadmin) {
       return res.status(403).json({ message: 'Only a super admin can create admin accounts.' });
     }
 
-    await assertEmailAvailable(supabase, normalizedEmail);
+    await assertEmailAvailable(adminSupabase, normalizedEmail);
 
-    const tempSupabase = createAnonSupabaseClient();
-    const { data: authData, error: authError } = await tempSupabase.auth.signUp({
+    const { data: authData, error: authError } = await adminSupabase.auth.admin.createUser({
       email: normalizedEmail,
       password,
-      options: {
-        data: { role, full_name: fullName },
-      },
+      email_confirm: true,
+      user_metadata: { role, full_name: fullName },
     });
 
     if (authError) {
       throw new Error(authError.message);
-    }
-
-    const { error: confirmError } = await supabase.rpc('confirm_user_email', { user_email: normalizedEmail });
-    if (confirmError) {
-      console.error('Email auto-confirmation failed:', confirmError);
     }
 
     return res.json({

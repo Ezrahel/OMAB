@@ -10,6 +10,7 @@ const ForgotPassword = () => {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
     const [sent, setSent] = useState(false);
+    const [successMessage, setSuccessMessage] = useState('');
 
     // Redirect if already logged in
     useEffect(() => {
@@ -30,7 +31,8 @@ const ForgotPassword = () => {
         setError(null);
 
         try {
-            await resetPassword(email);
+            const result = await resetPassword(email);
+            setSuccessMessage(result?.message || 'If an account with that email exists, a password reset link will be sent shortly.');
             setSent(true);
         } catch (err) {
             console.error('Reset password error:', err);
@@ -68,7 +70,7 @@ const ForgotPassword = () => {
                                 <CheckCircle2 size={32} />
                             </div>
                             <h3 className="text-xl font-bold text-gray-900 mb-2">Check your email</h3>
-                            <p className="text-gray-600 mb-8">We've sent a password reset link to <span className="font-semibold">{email}</span></p>
+                            <p className="text-gray-600 mb-8">{successMessage}</p>
                             <Link to="/login" className="btn btn-primary w-full py-4 rounded-xl flex items-center justify-center gap-2">
                                 Back to Login
                             </Link>
