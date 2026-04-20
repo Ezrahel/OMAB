@@ -81,7 +81,7 @@ const sendResendEmail = async ({ to, subject, html }) => {
       Authorization: `Bearer ${resendApiKey}`,
     },
     body: JSON.stringify({
-      from: 'OMAB Pharma <notifications@omabpharma.com>',
+      from: 'OMAB Pharma <devreel024@gmail.com>',
       to: recipients,
       subject,
       html,
