@@ -1,183 +1,159 @@
-import { useState } from 'react';
-import { Users, Plus, MoreVertical, Edit2, Trash2, Check, X, Shield } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check } from 'lucide-react';
+import { supabase } from '../../lib/supabase';
+import { useAuth } from '../../context/AuthContext';
+import { ROLE_DEFINITIONS } from '../../lib/roles';
+import { normalizeEmail } from '../../../shared/validation';
+import { Avatar } from '../../components/AppShell';
+import Button from '../../components/ui/Button';
+import { Card, CardHeader } from '../../components/ui/Card';
+import { Input } from '../../components/ui/Field';
+import { Alert, Badge, PageLoader } from '../../components/ui/Feedback';
+import { PageHeader } from '../../components/ui/Layout';
 
 const Roles = () => {
-    // Mock Data
-    const [roles, setRoles] = useState([
-        { id: 1, name: 'Super Admin', users: 3, permissions: ['All Access'], status: 'active' },
-        { id: 2, name: 'Pharmacy Manager', users: 45, permissions: ['Manage Inventory', 'View Orders'], status: 'active' },
-        { id: 3, name: 'Customer Support', users: 12, permissions: ['View Users', 'Manage Tickets'], status: 'active' },
-        { id: 4, name: 'Analyst', users: 5, permissions: ['View Analytics'], status: 'inactive' },
-    ]);
+    const { profile, setUserRole } = useAuth();
+    const isSuperadmin = Boolean(profile?.is_superadmin);
 
-    const [isModalOpen, setIsModalOpen] = useState(false);
-    const [newRole, setNewRole] = useState({ name: '', permissions: [] });
+    const [state, setState] = useState({ loading: true, counts: {}, team: [] });
+    const [reloadKey, setReloadKey] = useState(0);
+    const [busyId, setBusyId] = useState(null);
+    const [promoteEmail, setPromoteEmail] = useState('');
+    const [message, setMessage] = useState(null);
 
-    // Mock Permission List
-    const availablePermissions = [
-        'All Access', 'Manage Users', 'Approve Pharmacies', 'Manage Inventory', 'View Analytics', 'System Settings', 'View Orders'
-    ];
+    useEffect(() => {
+        let cancelled = false;
+        Promise.all([
+            supabase.rpc('admin_dashboard_metrics', { p_days: 1 }),
+            supabase
+                .from('profiles')
+                .select('id, full_name, email, role, is_superadmin, avatar_url, created_at')
+                .or('role.eq.admin,is_superadmin.eq.true')
+                .order('created_at', { ascending: true }),
+        ]).then(([metricsRes, teamRes]) => {
+            if (!cancelled) setState({ loading: false, counts: metricsRes.data?.totals || {}, team: teamRes.data || [] });
+        });
+        return () => { cancelled = true; };
+    }, [reloadKey]);
 
-    const togglePermission = (perm) => {
-        if (newRole.permissions.includes(perm)) {
-            setNewRole({ ...newRole, permissions: newRole.permissions.filter(p => p !== perm) });
-        } else {
-            setNewRole({ ...newRole, permissions: [...newRole.permissions, perm] });
+    const changeRole = async (userId, role, successText) => {
+        setBusyId(userId);
+        setMessage(null);
+        try {
+            await setUserRole(userId, role);
+            setMessage({ tone: 'success', text: successText });
+            setReloadKey((k) => k + 1);
+        } catch (error) {
+            setMessage({ tone: 'danger', text: error.message });
+        } finally {
+            setBusyId(null);
         }
     };
 
-    const handleCreateRole = (e) => {
+    const handlePromote = async (e) => {
         e.preventDefault();
-        const id = roles.length + 1;
-        setRoles([...roles, { ...newRole, id, users: 0, status: 'active' }]);
-        setNewRole({ name: '', permissions: [] });
-        setIsModalOpen(false);
+        setMessage(null);
+        const email = normalizeEmail(promoteEmail);
+        const { data: target, error } = await supabase.from('profiles').select('id, full_name, role').eq('email', email).maybeSingle();
+
+        if (error || !target) {
+            setMessage({ tone: 'danger', text: 'No account found with that email.' });
+            return;
+        }
+        if (target.role !== 'customer') {
+            setMessage({ tone: 'danger', text: `That account belongs to a ${target.role}. Only customer accounts can be made admins.` });
+            return;
+        }
+        if (!window.confirm(`Give ${target.full_name || email} admin access?`)) return;
+
+        await changeRole(target.id, 'admin', `${target.full_name || email} is now an admin.`);
+        setPromoteEmail('');
     };
 
-    const handleDelete = (id) => {
-        if (confirm('Are you sure you want to delete this role?')) {
-            setRoles(roles.filter(r => r.id !== id));
-        }
-    };
+    if (state.loading) return <PageLoader />;
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                <div>
-                    <h2 className="text-lg sm:text-xl font-bold text-gray-800">Role Management</h2>
-                    <p className="text-gray-500 text-sm">Define user roles and assign permissions</p>
-                </div>
-                <button
-                    onClick={() => setIsModalOpen(true)}
-                    className="btn btn-primary shadow-lg shadow-blue-500/30 flex items-center gap-2 rounded-xl w-full sm:w-auto justify-center"
-                >
-                    <Plus size={20} />
-                    <span>Create Role</span>
-                </button>
-            </div>
+            <PageHeader title="Roles & access" description="Roles are fixed and enforced by the database. Super admins can grant or revoke admin access." />
 
-            {/* Roles Table */}
-            <div className="glass-card overflow-hidden">
+            <Card className="overflow-hidden">
+                <div className="grid gap-px bg-line md:grid-cols-2 xl:grid-cols-4">
+                    {ROLE_DEFINITIONS.map((role) => (
+                        <div key={role.id} className="bg-white p-5">
+                            <div className="flex items-baseline justify-between">
+                                <h2 className="font-semibold">{role.name}</h2>
+                                <span className="text-lg font-semibold tabular">{state.counts[role.countKey] ?? '—'}</span>
+                            </div>
+                            <p className="mt-1 text-[13px] text-muted">{role.description}</p>
+                            <ul className="mt-4 space-y-1.5">
+                                {role.capabilities.map((capability) => (
+                                    <li key={capability} className="flex gap-2 text-[13px] text-ink-soft">
+                                        <Check className="mt-0.5 size-3.5 shrink-0 text-brand-600" aria-hidden="true" /> {capability}
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    ))}
+                </div>
+            </Card>
+
+            {message && <Alert tone={message.tone}>{message.text}</Alert>}
+
+            <Card className="overflow-hidden">
+                <CardHeader title="Admin team" description="New admin accounts can also be created from Users." />
+                {isSuperadmin && (
+                    <form onSubmit={handlePromote} className="flex flex-col gap-3 border-b border-line bg-surface p-4 sm:flex-row sm:items-end">
+                        <Input
+                            className="flex-1"
+                            label="Make an existing customer an admin"
+                            type="email"
+                            required
+                            value={promoteEmail}
+                            onChange={(e) => setPromoteEmail(e.target.value)}
+                            placeholder="name@example.com"
+                        />
+                        <Button type="submit" variant="secondary" disabled={Boolean(busyId)}>Grant admin</Button>
+                    </form>
+                )}
                 <div className="overflow-x-auto">
-                    <table className="w-full text-left">
-                        <thead>
-                            <tr className="border-b border-gray-100 bg-gray-50/50">
-                                <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase tracking-wider">Role Name</th>
-                                <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase tracking-wider">Active Users</th>
-                                <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase tracking-wider">Permissions</th>
-                                <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase tracking-wider">Status</th>
-                                <th className="px-6 py-4 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                            {roles.map((role) => (
-                                <tr key={role.id} className="hover:bg-blue-50/30 transition-colors group">
-                                    <td className="px-6 py-4">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-10 h-10 rounded-lg bg-blue-100 flex items-center justify-center text-primary">
-                                                <Shield size={20} />
+                    <table className="data-table">
+                        <thead><tr><th>Name</th><th>Email</th><th>Role</th>{isSuperadmin && <th><span className="sr-only">Action</span></th>}</tr></thead>
+                        <tbody>
+                            {state.team.map((member) => {
+                                const isSelf = member.id === profile?.id;
+                                return (
+                                    <tr key={member.id}>
+                                        <td>
+                                            <div className="flex items-center gap-3">
+                                                <Avatar src={member.avatar_url} name={member.full_name || member.email} />
+                                                <span className="font-medium">{member.full_name || '—'}</span>
+                                                {isSelf && <Badge>You</Badge>}
                                             </div>
-                                            <span className="font-semibold text-gray-900">{role.name}</span>
-                                        </div>
-                                    </td>
-                                    <td className="px-6 py-4">
-                                        <div className="flex -space-x-2">
-                                            {[...Array(Math.min(role.users, 4))].map((_, i) => (
-                                                <div key={i} className="w-8 h-8 rounded-full border-2 border-white bg-gray-200 flex items-center justify-center text-xs font-bold text-gray-500">
-                                                    U{i + 1}
-                                                </div>
-                                            ))}
-                                            {role.users > 4 && (
-                                                <div className="w-8 h-8 rounded-full border-2 border-white bg-gray-100 flex items-center justify-center text-xs font-bold text-gray-500">
-                                                    +{role.users - 4}
-                                                </div>
-                                            )}
-                                        </div>
-                                    </td>
-                                    <td className="px-6 py-4">
-                                        <div className="flex flex-wrap gap-1">
-                                            {role.permissions.map((perm, index) => (
-                                                <span key={index} className="px-2 py-1 bg-gray-100 text-gray-600 rounded-md text-xs font-medium border border-gray-200">
-                                                    {perm}
-                                                </span>
-                                            ))}
-                                        </div>
-                                    </td>
-                                    <td className="px-6 py-4">
-                                        <span className={`px-2 py-1 rounded-full text-xs font-bold capitalize ${role.status === 'active' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
-                                            {role.status}
-                                        </span>
-                                    </td>
-                                    <td className="px-6 py-4 text-right">
-                                        <div className="flex items-center justify-end gap-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                                            <button className="p-2 text-gray-400 hover:text-primary hover:bg-blue-50 rounded-lg transition-colors">
-                                                <Edit2 size={16} />
-                                            </button>
-                                            <button onClick={() => handleDelete(role.id)} className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors">
-                                                <Trash2 size={16} />
-                                            </button>
-                                        </div>
-                                    </td>
-                                </tr>
-                            ))}
+                                        </td>
+                                        <td className="text-muted">{member.email}</td>
+                                        <td>{member.is_superadmin ? <Badge tone="brand">Super admin</Badge> : <Badge>Admin</Badge>}</td>
+                                        {isSuperadmin && (
+                                            <td className="text-right">
+                                                {!member.is_superadmin && !isSelf && (
+                                                    <Button
+                                                        size="sm"
+                                                        variant="danger-ghost"
+                                                        loading={busyId === member.id}
+                                                        onClick={() => window.confirm(`Remove admin access for ${member.full_name || member.email}?`)
+                                                            && changeRole(member.id, 'customer', `${member.full_name || member.email} is no longer an admin.`)}
+                                                    >
+                                                        Revoke
+                                                    </Button>
+                                                )}
+                                            </td>
+                                        )}
+                                    </tr>
+                                );
+                            })}
                         </tbody>
                     </table>
                 </div>
-            </div>
-
-            {/* Create Role Modal */}
-            {isModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-                    <div className="absolute inset-0 bg-black/20 backdrop-blur-sm" onClick={() => setIsModalOpen(false)}></div>
-                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 relative z-10 animate-fade-in">
-                        <div className="flex justify-between items-center mb-6">
-                            <h3 className="text-xl font-bold text-gray-900">Create New Role</h3>
-                            <button onClick={() => setIsModalOpen(false)} className="text-gray-400 hover:text-gray-600">
-                                <X size={24} />
-                            </button>
-                        </div>
-
-                        <form onSubmit={handleCreateRole} className="space-y-4">
-                            <div>
-                                <label className="block text-sm font-semibold text-gray-700 mb-1">Role Name</label>
-                                <input
-                                    type="text"
-                                    required
-                                    value={newRole.name}
-                                    onChange={(e) => setNewRole({ ...newRole, name: e.target.value })}
-                                    className="w-full px-4 py-2 rounded-xl bg-gray-50 border border-gray-200 focus:border-primary focus:ring-2 focus:ring-blue-100 outline-none transition-all"
-                                    placeholder="e.g. Marketing Manager"
-                                />
-                            </div>
-
-                            <div>
-                                <label className="block text-sm font-semibold text-gray-700 mb-2">Permissions</label>
-                                <div className="space-y-2 max-h-48 overflow-y-auto pr-2 custom-scrollbar">
-                                    {availablePermissions.map(perm => (
-                                        <label key={perm} className="flex items-center gap-3 p-3 rounded-xl border border-gray-100 hover:bg-gray-50 cursor-pointer transition-colors">
-                                            <div className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors ${newRole.permissions.includes(perm) ? 'bg-primary border-primary text-white' : 'border-gray-300 bg-white'}`}>
-                                                {newRole.permissions.includes(perm) && <Check size={14} />}
-                                            </div>
-                                            <input
-                                                type="checkbox"
-                                                className="hidden"
-                                                checked={newRole.permissions.includes(perm)}
-                                                onChange={() => togglePermission(perm)}
-                                            />
-                                            <span className="text-sm text-gray-700 font-medium">{perm}</span>
-                                        </label>
-                                    ))}
-                                </div>
-                            </div>
-
-                            <div className="flex gap-3 mt-6">
-                                <button type="button" onClick={() => setIsModalOpen(false)} className="flex-1 py-3 text-gray-600 font-semibold hover:bg-gray-100 rounded-xl transition-colors">Cancel</button>
-                                <button type="submit" className="flex-1 py-3 bg-primary text-white font-semibold rounded-xl hover:bg-blue-600 shadow-lg shadow-blue-500/30 transition-all">Create Role</button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
+            </Card>
         </div>
     );
 };

@@ -1,72 +1,121 @@
-import { Package, Clock, AlertCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, FileText, Package, Pill, Upload } from 'lucide-react';
+import { supabase } from '../../lib/supabase';
+import { useAuth } from '../../context/AuthContext';
+import StatusBadge from '../../components/StatusBadge';
+import Button from '../../components/ui/Button';
+import { Card, CardHeader } from '../../components/ui/Card';
+import { Alert, EmptyState, PageLoader } from '../../components/ui/Feedback';
+import { PageHeader, Stat } from '../../components/ui/Layout';
+import { formatDate, formatNaira, shortId } from '../../lib/format';
+
+const ACTIVE_ORDER_STATUSES = ['pending', 'processing', 'dispatched'];
+
+const greeting = () => {
+    const hour = new Date().getHours();
+    if (hour < 12) return 'Good morning';
+    if (hour < 17) return 'Good afternoon';
+    return 'Good evening';
+};
 
 const CustomerDashboard = () => {
+    const { user, profile } = useAuth();
+    const [state, setState] = useState({ loading: true, error: null, orders: [], prescriptions: [] });
+
+    useEffect(() => {
+        if (!user) return undefined;
+        let cancelled = false;
+
+        Promise.all([
+            supabase
+                .from('orders')
+                .select('id, status, total_amount, created_at, items:order_items(quantity, product:products(name))')
+                .eq('customer_id', user.id)
+                .order('created_at', { ascending: false })
+                .limit(50),
+            supabase.from('prescriptions').select('id, status').eq('customer_id', user.id),
+        ]).then(([ordersRes, prescriptionsRes]) => {
+            if (cancelled) return;
+            setState({
+                loading: false,
+                error: ordersRes.error || prescriptionsRes.error ? 'Some of your information couldn’t be loaded. Please refresh.' : null,
+                orders: ordersRes.data || [],
+                prescriptions: prescriptionsRes.data || [],
+            });
+        });
+
+        return () => { cancelled = true; };
+    }, [user]);
+
+    if (state.loading) return <PageLoader />;
+
+    const firstName = (profile?.full_name || '').split(' ')[0];
+    const activeOrders = state.orders.filter((o) => ACTIVE_ORDER_STATUSES.includes(o.status)).length;
+    const pending = state.prescriptions.filter((p) => p.status === 'pending').length;
+    const verified = state.prescriptions.filter((p) => p.status === 'verified').length;
+    const rejected = state.prescriptions.filter((p) => p.status === 'rejected').length;
+
     return (
         <div className="space-y-6">
-            {/* Stats Row */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="glass-card p-6 flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center text-primary">
-                        <Package size={24} />
-                    </div>
-                    <div>
-                        <p className="text-gray-500 text-sm">Active Orders</p>
-                        <h3 className="text-2xl font-bold">2</h3>
-                    </div>
-                </div>
-                <div className="glass-card p-6 flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-full bg-green-100 flex items-center justify-center text-green-600">
-                        <Clock size={24} />
-                    </div>
-                    <div>
-                        <p className="text-gray-500 text-sm">Pending Refills</p>
-                        <h3 className="text-2xl font-bold">1</h3>
-                    </div>
-                </div>
-                <div className="glass-card p-6 flex items-center gap-4">
-                    <div className="w-12 h-12 rounded-full bg-orange-100 flex items-center justify-center text-orange-600">
-                        <AlertCircle size={24} />
-                    </div>
-                    <div>
-                        <p className="text-gray-500 text-sm">Action Needed</p>
-                        <h3 className="text-2xl font-bold">0</h3>
-                    </div>
-                </div>
+            <PageHeader
+                title={`${greeting()}${firstName ? `, ${firstName}` : ''}`}
+                description="Here’s what’s happening with your orders and prescriptions."
+                actions={<Button to="/customer/browse"><Pill /> Shop medicines</Button>}
+            />
+
+            {state.error && <Alert tone="danger">{state.error}</Alert>}
+            {rejected > 0 && (
+                <Alert tone="warning" title={`${rejected} prescription${rejected === 1 ? ' was' : 's were'} not approved`} action={<Button size="sm" variant="secondary" to="/customer/prescriptions">Review</Button>}>
+                    See the pharmacist’s note and upload a clearer copy if needed.
+                </Alert>
+            )}
+
+            <div className="grid gap-4 sm:grid-cols-3">
+                <Stat label="Orders in progress" value={activeOrders} icon={Package} meta={<Link to="/customer/orders" className="hover:text-ink">View orders</Link>} />
+                <Stat label="Prescriptions under review" value={pending} icon={FileText} meta="A pharmacist will review them shortly" />
+                <Stat label="Verified prescriptions" value={verified} icon={FileText} meta={verified ? 'Prescription medicines unlocked' : 'None yet'} />
             </div>
 
-            {/* Recent Activity */}
-            <div className="glass-card p-6">
-                <h3 className="text-lg font-bold mb-4">Recent Orders</h3>
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left">
-                        <thead>
-                            <tr className="border-b border-gray-200">
-                                <th className="pb-3 text-gray-500 font-medium">Order ID</th>
-                                <th className="pb-3 text-gray-500 font-medium">Items</th>
-                                <th className="pb-3 text-gray-500 font-medium">Date</th>
-                                <th className="pb-3 text-gray-500 font-medium">Status</th>
-                                <th className="pb-3 text-gray-500 font-medium">Amount</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                            <tr>
-                                <td className="py-4 font-medium">#ORD-2938</td>
-                                <td className="py-4">Panadol Extra, Vitamin C</td>
-                                <td className="py-4 text-gray-500">Oct 24, 2024</td>
-                                <td className="py-4"><span className="px-2 py-1 bg-green-100 text-green-700 rounded-full text-xs font-bold">Delivered</span></td>
-                                <td className="py-4">₦4,500</td>
-                            </tr>
-                            <tr>
-                                <td className="py-4 font-medium">#ORD-2939</td>
-                                <td className="py-4">Amoxicillin 500mg</td>
-                                <td className="py-4 text-gray-500">Oct 26, 2024</td>
-                                <td className="py-4"><span className="px-2 py-1 bg-yellow-100 text-yellow-700 rounded-full text-xs font-bold">Processing</span></td>
-                                <td className="py-4">₦2,100</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+            <Card>
+                <CardHeader title="Recent orders" actions={<Button variant="ghost" size="sm" to="/customer/orders">View all <ArrowRight /></Button>} />
+                {state.orders.length === 0 ? (
+                    <EmptyState icon={Package} title="No orders yet" action={<Button variant="secondary" to="/customer/browse">Start shopping</Button>}>
+                        When you place an order, you can follow it here.
+                    </EmptyState>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="data-table">
+                            <thead>
+                                <tr><th>Order</th><th>Items</th><th>Date</th><th>Status</th><th className="text-right">Total</th></tr>
+                            </thead>
+                            <tbody>
+                                {state.orders.slice(0, 5).map((order) => (
+                                    <tr key={order.id}>
+                                        <td className="font-mono text-[13px]">{shortId(order.id)}</td>
+                                        <td className="max-w-[16rem] truncate text-muted">
+                                            {(order.items || []).map((i) => i.product?.name).filter(Boolean).join(', ') || '—'}
+                                        </td>
+                                        <td className="whitespace-nowrap text-muted">{formatDate(order.created_at)}</td>
+                                        <td><StatusBadge status={order.status} /></td>
+                                        <td className="text-right font-medium tabular">{formatNaira(order.total_amount)}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </Card>
+
+            {verified === 0 && (
+                <Card className="flex flex-col items-start justify-between gap-4 p-5 sm:flex-row sm:items-center">
+                    <div>
+                        <p className="font-medium">Need a prescription medicine?</p>
+                        <p className="text-sm text-muted">Upload your prescription now so it’s verified before you check out.</p>
+                    </div>
+                    <Button variant="secondary" to="/customer/prescriptions"><Upload /> Upload prescription</Button>
+                </Card>
+            )}
         </div>
     );
 };

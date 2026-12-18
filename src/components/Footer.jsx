@@ -1,106 +1,79 @@
-import { Link } from 'react-router-dom'; // Ensure Link is imported
-import { Facebook, Twitter, Instagram, Linkedin, Mail, Phone, MapPin, ArrowRight } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import Logo from './Logo';
+import { SITE } from '../lib/site';
 
-const Footer = () => {
-    const currentYear = new Date().getFullYear();
+const COLUMNS = [
+    {
+        title: 'Patients',
+        links: [
+            { label: 'Shop medicines', to: '/customer/browse' },
+            { label: 'Wholesale', to: '/customer/wholesale' },
+            { label: 'Upload a prescription', to: '/customer/prescriptions' },
+            { label: 'Track an order', to: '/customer/orders' },
+        ],
+    },
+    {
+        title: 'Pharmacies',
+        links: [
+            { label: 'Why sell on OMAB', to: '/for-pharmacies' },
+            { label: 'Register your pharmacy', to: '/register/pharmacy' },
+            { label: 'Pharmacy log in', to: '/login' },
+        ],
+    },
+    {
+        title: 'Company',
+        links: [
+            { label: 'About us', to: '/about' },
+            { label: 'How it works', to: '/how-it-works' },
+            { label: 'Contact', to: '/contact' },
+        ],
+    },
+];
 
-    return (
-        <footer className="relative bg-white/30 backdrop-blur-md border-t border-white/50 pt-12 pb-8 mt-20 overflow-hidden">
-            {/* Decorative Background Elements */}
-            <div className="absolute top-0 left-1/4 w-96 h-96 bg-blue-100 rounded-full mix-blend-multiply filter blur-3xl opacity-20 animate-blob"></div>
-            <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-cyan-100 rounded-full mix-blend-multiply filter blur-3xl opacity-20 animate-blob animation-delay-2000"></div>
+const Footer = () => (
+    <footer className="border-t border-line bg-surface">
+        <div className="page-container grid gap-10 py-14 md:grid-cols-[1.4fr_repeat(3,1fr)_1.2fr]">
+            <div className="max-w-xs">
+                <Logo variant="full" className="h-24" />
+                <p className="mt-4 text-sm text-muted">
+                    Medicines from licence-checked pharmacies, with prescriptions reviewed by a pharmacist before anything ships.
+                </p>
+            </div>
 
-            <div className="container mx-auto px-6 relative z-10">
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-12 mb-16">
-                    {/* Brand Column */}
-                    <div className="space-y-6">
-                        <div className="flex items-center gap-2">
-                            <img src="/omab_logo.jpg" alt="OMAB Pharma" className="w-10 h-10 object-contain rounded-lg" />
-                            <span className="text-xl font-bold tracking-tight text-gray-900">OMAB Pharma</span>
-                        </div>
-                        <p className="text-gray-600 leading-relaxed">
-                            Revolutionizing healthcare access in Nigeria. Trusted by millions for genuine medications and expert advice.
-                        </p>
-                        <div className="flex gap-4">
-                            {[Facebook, Twitter, Instagram, Linkedin].map((Icon, i) => (
-                                <a key={i} href="#" className="w-10 h-10 rounded-full bg-white/50 flex items-center justify-center text-gray-600 hover:bg-primary hover:text-white transition-all shadow-sm hover:shadow-lg hover:-translate-y-1">
-                                    <Icon size={18} />
-                                </a>
-                            ))}
-                        </div>
-                    </div>
-
-                    {/* Quick Links */}
-                    <div>
-                        <h4 className="font-bold text-gray-900 mb-6">Company</h4>
-                        <ul className="space-y-4">
-                            {[
-                                { name: 'About Us', path: '/about' },
-                                { name: 'Services', path: '/services' },
-                                { name: 'Careers', path: '#' },
-                                { name: 'Blog', path: '#' },
-                                { name: 'Press', path: '#' }
-                            ].map((item) => (
-                                <li key={item.name}>
-                                    <Link to={item.path} className="text-gray-600 hover:text-primary transition-colors inline-block hover:translate-x-1 duration-200">
-                                        {item.name}
-                                    </Link>
-                                </li>
-                            ))}
-                        </ul>
-                    </div>
-
-                    {/* Services Links */}
-                    <div>
-                        <h4 className="font-bold text-gray-900 mb-6">Support</h4>
-                        <ul className="space-y-4">
-                            {[
-                                { name: 'Help Center', path: '#' },
-                                { name: 'Terms of Service', path: '#' },
-                                { name: 'Privacy Policy', path: '#' },
-                                { name: 'Return Policy', path: '#' },
-                                { name: 'Contact Us', path: '/contact' }
-                            ].map((item) => (
-                                <li key={item.name}>
-                                    <Link to={item.path} className="text-gray-600 hover:text-primary transition-colors inline-block hover:translate-x-1 duration-200">
-                                        {item.name}
-                                    </Link>
-                                </li>
-                            ))}
-                        </ul>
-                    </div>
-
-                    {/* Newsletter */}
-                    <div>
-                        <h4 className="font-bold text-gray-900 mb-6">Stay Updated</h4>
-                        <p className="text-gray-600 mb-4">Subscribe to our newsletter for health tips and exclusive offers.</p>
-                        <form className="flex flex-col gap-3">
-                            <input
-                                type="email"
-                                placeholder="Enter your email"
-                                className="input-glass bg-white/60 focus:bg-white"
-                            />
-                            <button type="button" className="btn btn-primary w-full justify-center">
-                                Subscribe
-                            </button>
-                        </form>
-                    </div>
+            {COLUMNS.map((column) => (
+                <div key={column.title}>
+                    <h2 className="text-sm font-medium text-ink">{column.title}</h2>
+                    <ul className="mt-3 space-y-2.5">
+                        {column.links.map((link) => (
+                            <li key={link.label}>
+                                <Link to={link.to} className="text-sm text-muted transition-colors hover:text-ink">{link.label}</Link>
+                            </li>
+                        ))}
+                    </ul>
                 </div>
+            ))}
 
-                {/* Bottom Bar */}
-                <div className="border-t border-gray-200 pt-8 flex flex-col md:flex-row justify-between items-center gap-4">
-                    <p className="text-gray-500 text-sm">
-                        &copy; {currentYear} OMAB Pharmaceuticals. All rights reserved.
-                    </p>
-                    <div className="flex gap-6 text-sm text-gray-500">
-                        <Link to="#" className="hover:text-primary">Privacy</Link>
-                        <Link to="#" className="hover:text-primary">Terms</Link>
-                        <Link to="#" className="hover:text-primary">Sitemap</Link>
-                    </div>
+            <div>
+                <h2 className="text-sm font-medium text-ink">Get in touch</h2>
+                <ul className="mt-3 space-y-2.5 text-sm text-muted">
+                    <li><a href={SITE.phone.href} className="hover:text-ink">{SITE.phone.display}</a></li>
+                    <li><a href={`mailto:${SITE.email}`} className="hover:text-ink">{SITE.email}</a></li>
+                    <li>{SITE.hours}</li>
+                </ul>
+            </div>
+        </div>
+
+        <div className="border-t border-line">
+            <div className="page-container flex flex-col gap-2 py-5 text-[13px] text-muted sm:flex-row sm:items-center sm:justify-between">
+                <p>© {new Date().getFullYear()} {SITE.legalName}. All rights reserved.</p>
+                <div className="flex flex-wrap gap-x-5 gap-y-1">
+                    <Link to="/terms" className="hover:text-ink">Terms of Use</Link>
+                    <Link to="/privacy" className="hover:text-ink">Privacy Policy</Link>
+                    <span>Payments processed by Paystack</span>
                 </div>
             </div>
-        </footer>
-    );
-};
+        </div>
+    </footer>
+);
 
 export default Footer;

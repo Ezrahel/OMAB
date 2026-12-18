@@ -1,0 +1,1 @@
+on the broken promises, implement the feature that sends email immediately a pharmacy submits an application and also allows approval emails to be sent to the pharmacy's email to get them to b aware of their approval or rejection (rejections should carry a reason also while they can apply again after 48hrs).

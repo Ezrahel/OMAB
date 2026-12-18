@@ -1,73 +1,58 @@
-import { ShieldCheck, Target, Users } from 'lucide-react';
+import Button from '../components/ui/Button';
+import { PageIntro, Section, SectionHeading } from '../components/marketing/Sections';
 
-const About = () => {
-    return (
-        <div className="space-y-20 pb-12">
-            {/* Hero */}
-            <section className="container mx-auto px-6 pt-12 text-center">
-                <h1 className="text-4xl md:text-6xl font-bold mb-6 text-gray-900">Validating <span className="text-primary">Trust</span> in Healthcare</h1>
-                <p className="text-xl text-gray-600 max-w-3xl mx-auto">
-                    OMAB Pharmaceuticals is redefining how Nigerians access medication. We are building the most reliable digital infrastructure for pharmaceutical care.
-                </p>
-            </section>
+const PRINCIPLES = [
+    { title: 'Genuine or nothing', body: 'A pharmacy only goes live after we have reviewed its licence and registration documents. Unapproved pharmacies never appear to customers.' },
+    { title: 'Pharmacists stay in charge', body: 'Prescription-only medicines are released only after a pharmacist has reviewed the prescription. The software supports their judgement; it does not replace it.' },
+    { title: 'Prices you can see', body: 'Each pharmacy sets its own prices, and you see them before you check out. Delivery is shown as a separate line, never folded in.' },
+    { title: 'Your data stays yours', body: 'Prescriptions and documents are stored privately and shared only with the pharmacist handling your order.' },
+];
 
-            {/* Stats/Mission */}
-            <section className="container mx-auto px-6">
-                <div className="glass-panel p-10 grid md:grid-cols-3 gap-12 text-center md:text-left">
-                    <div>
-                        <div className="flex items-center justify-center md:justify-start gap-4 mb-4">
-                            <div className="p-3 bg-blue-100 rounded-lg text-primary">
-                                <ShieldCheck size={28} />
-                            </div>
-                            <h3 className="text-xl font-bold">Our Mission</h3>
-                        </div>
-                        <p className="text-gray-600">To provide safe, affordable, and accessible pharmaceutical products and services to every household in Nigeria.</p>
-                    </div>
+const About = () => (
+    <>
+        <PageIntro eyebrow="About OMAB" title="Making it simple to get the right medicine, from the right place.">
+            OMAB Pharmaceuticals started from a familiar frustration: finding a genuine medicine in Lagos often meant traffic, stockouts and guesswork about what was real.
+            We built a marketplace that connects patients with verified pharmacies and keeps pharmacists at the centre of every prescription.
+        </PageIntro>
 
-                    <div>
-                        <div className="flex items-center justify-center md:justify-start gap-4 mb-4">
-                            <div className="p-3 bg-purple-100 rounded-lg text-purple-600">
-                                <Target size={28} />
-                            </div>
-                            <h3 className="text-xl font-bold">Our Vision</h3>
-                        </div>
-                        <p className="text-gray-600">To be the leading tech-driven pharmacy network in Africa, ensuring no patient suffers due to drug scarcity or fake medicines.</p>
-                    </div>
-
-                    <div>
-                        <div className="flex items-center justify-center md:justify-start gap-4 mb-4">
-                            <div className="p-3 bg-orange-100 rounded-lg text-orange-600">
-                                <Users size={28} />
-                            </div>
-                            <h3 className="text-xl font-bold">Our Community</h3>
-                        </div>
-                        <p className="text-gray-600">Connecting over 5,000 retail pharmacies and 1 million patients on a single, unified verified platform.</p>
-                    </div>
+        <Section>
+            <div className="grid gap-12 lg:grid-cols-[1fr_1.4fr]">
+                <SectionHeading title="What we're building" />
+                <div className="space-y-5 text-[17px] leading-relaxed text-ink-soft">
+                    <p>
+                        Patients should not have to choose between convenience and safety. With OMAB you can compare prices across verified pharmacies,
+                        upload a prescription once, and have it reviewed by a qualified pharmacist before you pay.
+                    </p>
+                    <p>
+                        For pharmacies we provide the parts that are hard to build alone: online ordering, secure payments, prescription records and stock
+                        tracking. Their teams can spend less time on admin and more time with patients.
+                    </p>
                 </div>
-            </section>
+            </div>
+        </Section>
 
-            {/* Image / Story Generic Section */}
-            <section className="container mx-auto px-6 grid md:grid-cols-2 gap-12 items-center">
-                <div className="glass-card h-[280px] sm:h-[350px] md:h-[400px] w-full flex items-center justify-center bg-blue-50">
-                    <span className="text-blue-200 text-6xl font-black">IMAGE</span>
-                </div>
+        <Section tone="muted">
+            <SectionHeading title="How we work" className="mb-12" />
+            <div className="grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2">
+                {PRINCIPLES.map((p) => (
+                    <div key={p.title} className="bg-white p-7">
+                        <h3 className="text-lg font-semibold">{p.title}</h3>
+                        <p className="mt-2 text-[15px] text-muted">{p.body}</p>
+                    </div>
+                ))}
+            </div>
+        </Section>
+
+        <Section>
+            <div className="flex flex-col items-start justify-between gap-6 rounded-xl border border-line p-8 sm:flex-row sm:items-center">
                 <div>
-                    <h2 className="text-3xl font-bold mb-6">Our Journey</h2>
-                    <div className="space-y-4 text-gray-600 leading-relaxed">
-                        <p>
-                            Founded in 2024, OMAB started with a simple observation: obtaining genuine medication in Lagos was harder than it should be. Traffic, stockouts, and the risk of counterfeit drugs made healthcare a stressful experience.
-                        </p>
-                        <p>
-                            We set out to change that by aggregating verified pharmacies into a single digital marketplace. Today, we handle logistics, payments, and verification, allowing pharmacists to focus on care and patients to focus on recovery.
-                        </p>
-                        <p>
-                            Our team consists of experienced pharmacists, software engineers, and logistics experts working around the clock to ensure your health is never compromised.
-                        </p>
-                    </div>
+                    <h2 className="text-2xl font-semibold tracking-tight">Run a pharmacy?</h2>
+                    <p className="mt-1 text-muted">Join the network and start taking orders online.</p>
                 </div>
-            </section>
-        </div>
-    );
-};
+                <Button to="/for-pharmacies">Sell on OMAB</Button>
+            </div>
+        </Section>
+    </>
+);
 
 export default About;

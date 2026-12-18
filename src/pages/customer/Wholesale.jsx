@@ -1,124 +1,173 @@
-import { useState, useEffect } from 'react';
-import { Search, ShoppingCart, Loader2, Package, Info } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Boxes, Check, Search } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { useCart } from '../../context/CartContext';
+import { formatNaira, PLACEHOLDER_PRODUCT_IMAGE } from '../../lib/format';
+import Button from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import { Alert, Badge, EmptyState, PageLoader } from '../../components/ui/Feedback';
+import { PageHeader } from '../../components/ui/Layout';
 
+/**
+ * Wholesale offers: pharmacy inventory rows that carry a bulk price tier.
+ * Adding to the bag starts at the offer's minimum quantity so the wholesale price applies;
+ * the server re-prices with the same rule at checkout.
+ */
 const Wholesale = () => {
+    const { addToCart } = useCart();
     const [searchTerm, setSearchTerm] = useState('');
-    const [products, setProducts] = useState([]);
+    const [offers, setOffers] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+    const [justAdded, setJustAdded] = useState(null);
+    const [notice, setNotice] = useState(null);
 
     useEffect(() => {
-        const fetchBulkProducts = async () => {
-            try {
-                setLoading(true);
-                // Fetch products that are marked as bulk available
-                let { data, error } = await supabase
-                    .from('products')
-                    .select('*')
-                    .eq('is_bulk_available', true);
+        let cancelled = false;
 
-                if (error) throw error;
-
-                // Simple filtering on client side for search term
-                const filtered = data.filter(item =>
-                    item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                    item.generic_name?.toLowerCase().includes(searchTerm.toLowerCase())
-                );
-
-                setProducts(filtered);
-            } catch (error) {
-                console.error('Error fetching wholesale products:', error);
-            } finally {
+        supabase
+            .from('pharmacy_inventory')
+            .select(`
+                id, pharmacy_id, product_id, price, stock_level, bulk_price, bulk_min_quantity,
+                product:products!inner(id, name, generic_name, category, image_url, type),
+                pharmacy:pharmacies!inner(id, name, status)
+            `)
+            .not('bulk_price', 'is', null)
+            .eq('is_available', true)
+            .eq('pharmacy.status', 'approved')
+            .order('bulk_price', { ascending: true })
+            .then(({ data, error: queryError }) => {
+                if (cancelled) return;
+                if (queryError) {
+                    console.error('Error fetching wholesale offers:', queryError);
+                    setError('Wholesale offers could not be loaded. Please try again.');
+                } else {
+                    setOffers((data || []).filter((offer) => offer.stock_level >= offer.bulk_min_quantity));
+                }
                 setLoading(false);
-            }
-        };
+            });
 
-        fetchBulkProducts();
-    }, [searchTerm]);
+        return () => { cancelled = true; };
+    }, []);
+
+    const visibleOffers = useMemo(() => {
+        const term = searchTerm.trim().toLowerCase();
+        if (!term) return offers;
+        return offers.filter((offer) =>
+            offer.product.name.toLowerCase().includes(term) ||
+            offer.product.generic_name?.toLowerCase().includes(term) ||
+            offer.pharmacy.name.toLowerCase().includes(term)
+        );
+    }, [offers, searchTerm]);
+
+    const handleAdd = (offer) => {
+        const result = addToCart({
+            inventory_id: offer.id,
+            product_id: offer.product_id,
+            pharmacy_id: offer.pharmacy_id,
+            name: offer.product.name,
+            image: offer.product.image_url,
+            category: offer.product.category,
+            type: offer.product.type,
+            price: offer.price,
+            bulk_price: offer.bulk_price,
+            bulk_min_quantity: offer.bulk_min_quantity,
+            stock_level: offer.stock_level,
+            quantity: offer.bulk_min_quantity,
+        });
+
+        if (!result.added) {
+            setNotice(result.reason === 'mixed_pharmacy'
+                ? 'Your bag already has items from another pharmacy. Each order comes from one pharmacy, so check out or empty your bag first.'
+                : 'This offer couldn’t be added to your bag.');
+            return;
+        }
+        setNotice(null);
+        setJustAdded(offer.id);
+        window.setTimeout(() => setJustAdded((current) => (current === offer.id ? null : current)), 2000);
+    };
 
     return (
-        <div className="space-y-6">
-            <div className="bg-gradient-to-r from-blue-600 to-primary rounded-[2rem] p-8 sm:p-12 text-white relative overflow-hidden shadow-2xl shadow-blue-500/20">
-                <Package className="absolute -right-8 -bottom-8 text-white/10" size={240} />
-                <div className="relative z-10 max-w-2xl">
-                    <h2 className="text-3xl sm:text-4xl font-black mb-4 tracking-tight">Wholesale & Bulk Registry</h2>
-                    <p className="text-blue-50 font-medium text-lg mb-0 leading-relaxed opacity-90">
-                        Get massive discounts on bulk medical supplies. Ideal for smaller clinics, retail pharmacies, and institutional buyers.
-                    </p>
-                </div>
-            </div>
+        <div>
+            <PageHeader
+                title="Wholesale"
+                description="Lower unit prices from verified pharmacies when you buy at or above the minimum quantity."
+            />
 
-            {/* Search */}
-            <div className="flex flex-col md:flex-row gap-4 items-center justify-between">
-                <div className="relative w-full md:w-96">
-                    <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400" size={18} />
+            <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="relative w-full sm:max-w-sm">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
                     <input
-                        type="text"
-                        className="w-full bg-white/50 border border-white/20 backdrop-blur-md rounded-2xl py-3 pl-12 pr-4 text-sm focus:ring-2 focus:ring-primary/20 transition-all outline-none shadow-sm"
-                        placeholder="Search bulk supplies..."
+                        type="search"
+                        className="field-control pl-9"
+                        placeholder="Search medicines or pharmacies"
+                        aria-label="Search wholesale offers"
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                     />
                 </div>
+                <p className="text-[13px] text-muted">Delivery is charged separately. Prescription-only items still need a verified prescription.</p>
             </div>
 
-            {/* Info Box */}
-            <div className="bg-amber-50 border border-amber-100/50 rounded-2xl p-4 flex gap-3 text-amber-800">
-                <Info className="flex-shrink-0 mt-0.5" size={18} />
-                <div className="text-xs font-semibold leading-relaxed">
-                    Bulk purchases require a minimum quantity specified on each product. Prices shown are pre-tax and exclusive of delivery fees.
-                </div>
-            </div>
-
-            {/* Product Grid */}
-            {loading ? (
-                <div className="flex items-center justify-center p-20">
-                    <Loader2 className="animate-spin text-primary" size={40} />
-                </div>
+            {loading ? <PageLoader /> : error ? <Alert tone="danger">{error}</Alert> : visibleOffers.length === 0 ? (
+                <EmptyState icon={Boxes} title={searchTerm ? 'No offers match your search' : 'No wholesale offers right now'}>
+                    {searchTerm ? 'Try a different medicine or pharmacy name.' : 'Pharmacies add wholesale prices regularly. Check back soon.'}
+                </EmptyState>
             ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                    {products.length === 0 ? (
-                        <div className="col-span-full text-center py-20 bg-white/40 rounded-3xl border border-dashed border-gray-200">
-                            <p className="text-gray-400 font-medium">No bulk items available at the moment.</p>
-                        </div>
-                    ) : (
-                        products.map(product => (
-                            <div key={product.id} className="glass-card p-4 flex flex-col h-full group hover:shadow-xl transition-all duration-300">
-                                <div className="relative h-44 mb-4 bg-gray-50 rounded-2xl overflow-hidden shadow-inner">
-                                    <div className="absolute inset-0 bg-gradient-to-t from-gray-900/10 to-transparent"></div>
-                                    <img
-                                        src={product.image_url || '/placeholder-med.jpg'}
-                                        alt={product.name}
-                                        className="w-full h-full object-contain p-4 group-hover:scale-110 transition-transform duration-500"
-                                    />
-                                    <div className="absolute top-2 left-2 bg-blue-600 text-white text-[10px] font-black px-2.5 py-1 rounded-lg shadow-lg flex items-center gap-1">
-                                        BATCH OFFER
-                                    </div>
-                                </div>
-
-                                <div className="mb-auto">
-                                    <p className="text-[10px] uppercase tracking-wider text-primary font-bold mb-1">{product.category}</p>
-                                    <h3 className="font-bold text-gray-800 text-sm mb-1 leading-tight">{product.name}</h3>
-                                    <div className="bg-gray-50 rounded-lg px-2 py-1 inline-flex items-center gap-1.5 mb-3 border border-gray-100">
-                                        <Package size={12} className="text-gray-400" />
-                                        <span className="text-[10px] text-gray-500 font-bold">Min: {product.bulk_min_quantity} units</span>
-                                    </div>
-                                </div>
-
-                                <div className="flex items-center justify-between mt-4">
-                                    <div>
-                                        <span className="text-[10px] text-gray-400 block -mb-1 font-medium italic">Bulk Price</span>
-                                        <span className="font-black text-xl text-blue-600 tracking-tighter">₦{parseFloat(product.bulk_price).toLocaleString()}</span>
-                                    </div>
-                                    <button className="w-11 h-11 rounded-2xl bg-primary text-white flex items-center justify-center hover:shadow-lg hover:shadow-blue-500/40 transition-all hover:-translate-y-1">
-                                        <ShoppingCart size={18} />
-                                    </button>
-                                </div>
-                            </div>
-                        ))
-                    )}
-                </div>
+                <Card className="overflow-hidden">
+                    <div className="overflow-x-auto">
+                        <table className="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Product</th>
+                                    <th>Pharmacy</th>
+                                    <th className="text-right">Retail</th>
+                                    <th className="text-right">Wholesale</th>
+                                    <th className="text-right">Minimum</th>
+                                    <th><span className="sr-only">Action</span></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {visibleOffers.map((offer) => {
+                                    const savings = Math.round((1 - Number(offer.bulk_price) / Number(offer.price)) * 100);
+                                    return (
+                                        <tr key={offer.id}>
+                                            <td>
+                                                <div className="flex items-center gap-3">
+                                                    <div className="size-10 shrink-0 overflow-hidden rounded-md border border-line bg-surface p-1">
+                                                        <img src={offer.product.image_url || PLACEHOLDER_PRODUCT_IMAGE} alt="" className="size-full object-contain" />
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <p className="font-medium">{offer.product.name}</p>
+                                                        <p className="flex items-center gap-2 text-[13px] text-muted">
+                                                            {offer.product.category}
+                                                            {offer.product.type === 'pom' && <Badge tone="warning">Prescription</Badge>}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td className="text-muted">{offer.pharmacy.name}</td>
+                                            <td className="text-right text-muted tabular line-through decoration-line-strong">{formatNaira(offer.price)}</td>
+                                            <td className="text-right tabular">
+                                                <span className="font-medium">{formatNaira(offer.bulk_price)}</span>
+                                                {savings > 0 && <span className="ml-2 text-[12px] text-emerald-700">−{savings}%</span>}
+                                            </td>
+                                            <td className="text-right text-muted tabular">{offer.bulk_min_quantity} units</td>
+                                            <td className="text-right">
+                                                <Button size="sm" variant={justAdded === offer.id ? 'secondary' : 'primary'} onClick={() => handleAdd(offer)}>
+                                                    {justAdded === offer.id ? <><Check /> Added</> : `Add ${offer.bulk_min_quantity}`}
+                                                </Button>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                </Card>
             )}
+
+            {notice && <Alert tone="warning" className="mt-4">{notice}</Alert>}
         </div>
     );
 };

@@ -1,5 +1,14 @@
 -- 1. Correct Prescriptions Table to support multiple images
-alter table if exists prescriptions rename column image_url to image_urls;
+-- Only when the old column is still there, so this file can be re-run safely.
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'prescriptions' and column_name = 'image_url'
+  ) then
+    alter table public.prescriptions rename column image_url to image_urls;
+  end if;
+end $$;
 -- Change type to text to store comma-separated URLs or JSONB if preferred, 
 -- but we'll stick to comma-separated text for consistency with pharmacies.
 alter table if exists prescriptions alter column image_urls drop not null;

@@ -1,38 +1,53 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { CartProvider } from './context/CartContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import MainLayout from './layouts/MainLayout';
 import Home from './pages/Home';
-import About from './pages/About';
-import Services from './pages/Services';
-import Contact from './pages/Contact';
-import Login from './pages/Login';
-import Checkout from './pages/Checkout';
-import DashboardLayout from './layouts/DashboardLayout';
-import AdminLayout from './layouts/AdminLayout'; // Import Admin Layout
-import CustomerDashboard from './pages/customer/Dashboard';
-import BrowseProducts from './pages/customer/Browse';
-import CustomerPharmacies from './pages/customer/Pharmacies';
-import Prescriptions from './pages/customer/Prescriptions';
-import CustomerOrders from './pages/customer/Orders';
-import CustomerSettings from './pages/customer/Settings';
-import PharmacyDashboard from './pages/pharmacy/Dashboard';
-import CustomerRegister from './pages/customer/Register';
-import PharmacyRegister from './pages/pharmacy/Register';
-import PharmacyInventory from './pages/pharmacy/Inventory';
-import PharmacyOrders from './pages/pharmacy/Orders';
-import PharmacyPrescriptions from './pages/pharmacy/Prescriptions';
-import AdminDashboard from './pages/admin/Dashboard';
-import AdminPharmacies from './pages/admin/Pharmacies';
-import Roles from './pages/admin/Roles';
-import AdminProducts from './pages/admin/Products';
-import AdminOrders from './pages/admin/Orders';
-import UserPanels from './pages/admin/UserPanels';
-import Wholesale from './pages/customer/Wholesale';
+import { PageLoader } from './components/ui/Feedback';
 
-import ForgotPassword from './pages/ForgotPassword';
-import ResetPassword from './pages/ResetPassword';
-import NotFound from './pages/NotFound';
+// Route-level code splitting: dashboards (and Recharts) load only when visited.
+const About = lazy(() => import('./pages/About'));
+const HowItWorks = lazy(() => import('./pages/HowItWorks'));
+const ForPharmacies = lazy(() => import('./pages/ForPharmacies'));
+const Terms = lazy(() => import('./pages/legal/Terms'));
+const Privacy = lazy(() => import('./pages/legal/Privacy'));
+const Contact = lazy(() => import('./pages/Contact'));
+const Login = lazy(() => import('./pages/Login'));
+const Checkout = lazy(() => import('./pages/Checkout'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword'));
+const NotFound = lazy(() => import('./pages/NotFound'));
+const CustomerRegister = lazy(() => import('./pages/customer/Register'));
+const PharmacyRegister = lazy(() => import('./pages/pharmacy/Register'));
+
+const DashboardLayout = lazy(() => import('./layouts/DashboardLayout'));
+const AdminLayout = lazy(() => import('./layouts/AdminLayout'));
+
+const CustomerDashboard = lazy(() => import('./pages/customer/Dashboard'));
+const BrowseProducts = lazy(() => import('./pages/customer/Browse'));
+const CustomerPharmacies = lazy(() => import('./pages/customer/Pharmacies'));
+const Prescriptions = lazy(() => import('./pages/customer/Prescriptions'));
+const CustomerOrders = lazy(() => import('./pages/customer/Orders'));
+const AccountSettings = lazy(() => import('./pages/account/Settings'));
+const Wholesale = lazy(() => import('./pages/customer/Wholesale'));
+
+const PharmacyDashboard = lazy(() => import('./pages/pharmacy/Dashboard'));
+const PharmacyInventory = lazy(() => import('./pages/pharmacy/Inventory'));
+const PharmacyOrders = lazy(() => import('./pages/pharmacy/Orders'));
+const PharmacyPrescriptions = lazy(() => import('./pages/pharmacy/Prescriptions'));
+const PharmacyCustomers = lazy(() => import('./pages/pharmacy/Customers'));
+const PharmacyReapply = lazy(() => import('./pages/pharmacy/Reapply'));
+
+const AdminDashboard = lazy(() => import('./pages/admin/Dashboard'));
+const AdminPharmacies = lazy(() => import('./pages/admin/Pharmacies'));
+const Roles = lazy(() => import('./pages/admin/Roles'));
+const AdminProducts = lazy(() => import('./pages/admin/Products'));
+const AdminOrders = lazy(() => import('./pages/admin/Orders'));
+const UserPanels = lazy(() => import('./pages/admin/UserPanels'));
+const AdminInbox = lazy(() => import('./pages/admin/Inbox'));
+
+const PageSpinner = () => <PageLoader />;
 
 // Protected Route Component
 const ProtectedRoute = ({ children, allowedRoles }) => {
@@ -40,11 +55,7 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
   const location = useLocation();
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary"></div>
-      </div>
-    );
+    return <PageLoader />;
   }
 
   if (!user) {
@@ -53,11 +64,7 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
 
   // If we have a user but no profile yet, and we need roles, wait for profile
   if (allowedRoles && !profile) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary"></div>
-      </div>
-    );
+    return <PageLoader />;
   }
 
   if (allowedRoles && !allowedRoles.includes(profile.role)) {
@@ -78,12 +85,17 @@ function App() {
     <AuthProvider>
       <CartProvider>
         <Router>
+          <Suspense fallback={<PageSpinner />}>
           <Routes>
             {/* Public Routes */}
             <Route path="/" element={<MainLayout />}>
               <Route index element={<Home />} />
               <Route path="about" element={<About />} />
-              <Route path="services" element={<Services />} />
+              <Route path="how-it-works" element={<HowItWorks />} />
+              <Route path="services" element={<Navigate to="/how-it-works" replace />} />
+              <Route path="for-pharmacies" element={<ForPharmacies />} />
+              <Route path="terms" element={<Terms />} />
+              <Route path="privacy" element={<Privacy />} />
               <Route path="contact" element={<Contact />} />
               <Route path="login" element={<Login />} />
               <Route path="forgot-password" element={<ForgotPassword />} />
@@ -106,7 +118,8 @@ function App() {
               <Route path="products" element={<AdminProducts />} />
               <Route path="users" element={<UserPanels />} />
               <Route path="orders" element={<AdminOrders />} />
-              <Route path="settings" element={<div className="p-10 text-center text-gray-500">Settings Page Placeholder</div>} />
+              <Route path="inbox" element={<AdminInbox />} />
+              <Route path="settings" element={<AccountSettings />} />
             </Route>
 
             {/* Protected Dashboard Routes */}
@@ -120,7 +133,7 @@ function App() {
               <Route path="pharmacies" element={<CustomerPharmacies />} />
               <Route path="orders" element={<CustomerOrders />} />
               <Route path="prescriptions" element={<Prescriptions />} />
-              <Route path="settings" element={<CustomerSettings />} />
+              <Route path="settings" element={<AccountSettings />} />
               <Route path="wholesale" element={<Wholesale />} />
             </Route>
 
@@ -133,8 +146,12 @@ function App() {
               <Route path="inventory" element={<PharmacyInventory />} />
               <Route path="orders" element={<PharmacyOrders />} />
               <Route path="prescriptions" element={<PharmacyPrescriptions />} />
+              <Route path="customers" element={<PharmacyCustomers />} />
+              <Route path="reapply" element={<PharmacyReapply />} />
+              <Route path="settings" element={<AccountSettings />} />
             </Route>
           </Routes>
+          </Suspense>
         </Router>
       </CartProvider>
     </AuthProvider>

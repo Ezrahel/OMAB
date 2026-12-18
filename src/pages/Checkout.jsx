@@ -1,173 +1,188 @@
-import { useMemo, useState } from 'react';
-import { useCart } from '../context/CartContext';
+import { useEffect, useMemo, useState } from 'react';
+import { useCart, toCartLine } from '../context/CartContext';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { CreditCard, Truck, CheckCircle, Lock, Loader2, AlertCircle, ArrowRight, ArrowLeft, MapPin, ShoppingBag } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, Lock, ShoppingBag, Store, Truck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { usePaystack } from '../hooks/usePaystack';
 import { supabase } from '../lib/supabase';
+import { apiPost } from '../lib/apiClient';
+import { formatNaira, PLACEHOLDER_PRODUCT_IMAGE } from '../lib/format';
+import { deliveryFeeFor } from '../../shared/pricing';
+import { isPhoneLike } from '../../shared/validation';
+import { findPrescriptionShortfalls, lagosToday } from '../../shared/prescriptions';
+import Button from '../components/ui/Button';
+import { Card, CardHeader } from '../components/ui/Card';
+import { Input, Textarea } from '../components/ui/Field';
+import { Alert, Badge, EmptyState } from '../components/ui/Feedback';
+import { DescriptionList } from '../components/ui/Layout';
+
+const MIN_ADDRESS_LENGTH = 10;
+const STEPS = ['Review', 'Delivery or pickup', 'Payment'];
 
 /**
- * Senior-Level Checkout Wizard
- * Supports both standard Cart and "Buy Now" Instant flow
+ * Checkout wizard: Review -> Delivery or pickup (optionally for someone else) -> Payment.
+ * Supports the standard bag and the "Buy Now" instant flow.
+ *
+ * The browser never decides the price: the server prices the order (POST /api/checkout-session),
+ * Paystack collects that amount, and the server verifies the payment before creating the order
+ * (POST /api/finalize-order, with a Paystack webhook as a fallback if this tab is closed).
  */
 const Checkout = () => {
     const { cart: contextCart, cartTotal: contextTotal, clearCart } = useCart();
     const { user } = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
-    
-    // Determine flow mode: Standard Cart vs Instant Buy
-    const isInstantBuy = location.state?.instantBuy || false;
-    const instantProduct = location.state?.product || null;
 
-    // Computed items and totals based on flow
+    const instantProduct = location.state?.instantBuy ? location.state?.product : null;
+    const isInstantBuy = Boolean(instantProduct);
+
     const activeItems = useMemo(
-        () => (isInstantBuy && instantProduct ? [instantProduct] : contextCart),
-        [contextCart, instantProduct, isInstantBuy]
+        () => (instantProduct ? [toCartLine(instantProduct)] : contextCart),
+        [contextCart, instantProduct]
     );
-    const activeSubtotal = isInstantBuy && instantProduct 
-        ? instantProduct.price * instantProduct.quantity 
-        : contextTotal;
+    const activeSubtotal = isInstantBuy ? activeItems[0].line_total : contextTotal;
+    const [method, setMethod] = useState('delivery');
+    const deliveryFee = deliveryFeeFor(method);
+    const [quotedTotal, setQuotedTotal] = useState(null);
+    const finalTotal = quotedTotal ?? activeSubtotal + deliveryFee;
 
-    const deliveryFee = 1500;
-    const finalTotal = activeSubtotal + deliveryFee;
-    
+    // The pharmacy this order comes from (one pharmacy per order) — shown as the pickup location.
+    const pharmacyId = activeItems[0]?.pharmacy_id;
+    const [pharmacy, setPharmacy] = useState(null);
+    useEffect(() => {
+        if (!pharmacyId) return undefined;
+        let cancelled = false;
+        supabase.from('pharmacies').select('id, name, address, phone').eq('id', pharmacyId).maybeSingle()
+            .then(({ data }) => { if (!cancelled) setPharmacy(data); });
+        return () => { cancelled = true; };
+    }, [pharmacyId]);
+
     const hasPomItems = useMemo(() => activeItems.some(item => item.type === 'pom'), [activeItems]);
 
-    // Custom hook encapsulating Paystack logic & transaction logging
     const { initializePayment, isProcessing: paymentLoading } = usePaystack(import.meta.env.VITE_PAYSTACK_PUBLIC_KEY);
 
     const [loading, setLoading] = useState(false);
     const [success, setSuccess] = useState(false);
     const [orderRef, setOrderRef] = useState('');
-    const [currentStep, setCurrentStep] = useState(1); 
-    const [address, setAddress] = useState('123 Victoria Island, Lagos');
+    const [currentStep, setCurrentStep] = useState(1);
+    const [address, setAddress] = useState('');
+    const [forSomeoneElse, setForSomeoneElse] = useState(false);
+    const [recipient, setRecipient] = useState({ name: '', phone: '' });
+    const [error, setError] = useState(null);
+    // null, or the prescription-only medicines the customer's prescriptions don't cover.
+    const [shortfalls, setShortfalls] = useState(null);
+    const needsPrescription = Boolean(shortfalls?.length);
 
     const handleNextStep = async () => {
+        setError(null);
         if (!user) {
-            navigate('/login');
+            navigate('/login', { state: { from: location } });
             return;
         }
 
         if (currentStep === 1) {
-            // Business Logic: Strict POM check before allowing shipping data collection
+            // Early, friendly check. The server enforces this again when pricing the order,
+            // and the database once more when the order is created.
             if (hasPomItems) {
                 setLoading(true);
                 try {
-                    const { data: prescriptions, error } = await supabase
-                        .from('prescriptions')
-                        .select('id, status')
-                        .eq('customer_id', user.id)
-                        .eq('status', 'verified');
-
-                    if (error) throw error;
-
-                    const verifiedRx = prescriptions || [];
-                    if (verifiedRx.length === 0) {
-                        alert('This order contains Prescription Only Medicines (POM). A verified doctor prescription is required to proceed.');
-                        navigate('/customer/prescriptions');
-                        return;
-                    }
+                    const pomLines = activeItems
+                        .filter((item) => item.type === 'pom')
+                        .map((item) => ({ product_id: item.product_id, product_name: item.name, quantity: item.quantity }));
+                    const today = lagosToday();
+                    const { data: coverage, error: rxError } = await supabase
+                        .from('prescription_items')
+                        .select('product_id, quantity_approved, quantity_dispensed, prescription:prescriptions!inner(customer_id, status, valid_until)')
+                        .in('product_id', pomLines.map((line) => line.product_id))
+                        .eq('prescription.customer_id', user.id)
+                        .eq('prescription.status', 'verified')
+                        .gte('prescription.valid_until', today);
+                    if (rxError) throw rxError;
+                    const missing = findPrescriptionShortfalls(pomLines, coverage, today);
+                    setShortfalls(missing);
+                    if (missing.length > 0) return;
                 } catch (err) {
-                    console.error('POM Verification Error:', err);
+                    console.error('Prescription check failed:', err);
                 } finally {
                     setLoading(false);
                 }
             }
             setCurrentStep(2);
         } else if (currentStep === 2) {
+            if (method === 'delivery' && address.trim().length < MIN_ADDRESS_LENGTH) {
+                setError('Please enter a complete delivery address (street, area and city).');
+                return;
+            }
+            if (forSomeoneElse) {
+                if (recipient.name.trim().length < 2) {
+                    setError('Please enter the name of the person receiving this order.');
+                    return;
+                }
+                if (!isPhoneLike(recipient.phone)) {
+                    setError('Please enter a valid Nigerian phone number for the recipient, e.g. 0803 123 4567.');
+                    return;
+                }
+            }
+            setQuotedTotal(null);
             setCurrentStep(3);
         }
     };
 
-    const handlePayment = async () => {
-        try {
-            const { data: { session } } = await supabase.auth.getSession();
-            if (!session?.access_token) {
-                navigate('/login');
-                return;
-            }
-
-            const checkoutResponse = await fetch('/api/checkout-session', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${session.access_token}`
-                },
-                body: JSON.stringify({
-                    items: activeItems.map(item => ({
-                        inventory_id: item.inventory_id,
-                        product_id: item.product_id || item.id,
-                        quantity: item.quantity
-                    }))
-                })
-            });
-
-            const checkout = await checkoutResponse.json();
-            if (!checkoutResponse.ok) {
-                throw new Error(checkout.message || 'Unable to prepare checkout.');
-            }
-
-            await initializePayment({
-                email: user.email,
-                amount: checkout.amount_kobo,
-                reference: checkout.reference,
-                metadata: {
-                    cart_items: activeItems.length,
-                    user_id: user.id,
-                    checkout_reference: checkout.reference,
-                    custom_fields: [
-                        { display_name: "Cart Total", variable_name: "subtotal", value: checkout.subtotal },
-                        { display_name: "Shipping", variable_name: "shipping", value: checkout.deliveryFee },
-                        { display_name: "Purchase Type", variable_name: "type", value: isInstantBuy ? "Instant Buy" : "Regular Cart" }
-                    ]
-                },
-                onSuccess: async (response) => {
-                    // Critical: Transaction was successful, now link it to a new Order
-                    await finalizeOrder(response.reference);
-                },
-                onClose: () => {
-                    setLoading(false);
-                }
-            });
-        } catch (error) {
-            alert(`Payment Gateway Error: ${error.message}`);
-        }
-    };
-
-    const finalizeOrder = async (ref) => {
+    const finalizeOrder = async (reference) => {
         setLoading(true);
         try {
-            const { data: { session } } = await supabase.auth.getSession();
-            if (!session?.access_token) {
-                throw new Error('Your session expired. Please sign in again.');
-            }
-
-            const finalizeResponse = await fetch('/api/finalize-order', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${session.access_token}`
-                },
-                body: JSON.stringify({
-                    reference: ref,
-                    shippingAddress: address
-                })
-            });
-
-            const finalizeResult = await finalizeResponse.json();
-            if (!finalizeResponse.ok) {
-                throw new Error(finalizeResult.message || 'Order finalization failed.');
-            }
-
-            const order = finalizeResult.order;
-
+            const { order } = await apiPost('/api/finalize-order', { reference });
             setOrderRef(order.id.slice(0, 8).toUpperCase());
             setSuccess(true);
             if (!isInstantBuy) clearCart();
-        } catch (error) {
-            console.error('Consistency Error:', error);
-            alert(error.message || ('Payment succeeded but order creation failed. Please provide your reference: ' + ref));
+        } catch (err) {
+            console.error('Order finalisation failed:', err);
+            setError(
+                err.status === 409
+                    ? err.message
+                    : `Your payment went through but we could not confirm the order yet. It will appear in your orders shortly — if not, contact support with reference ${reference}.`
+            );
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handlePayment = async () => {
+        setError(null);
+        setLoading(true);
+        try {
+            const session = await apiPost('/api/checkout-session', {
+                fulfillmentMethod: method,
+                shippingAddress: method === 'delivery' ? address.trim() : undefined,
+                recipient: forSomeoneElse ? { name: recipient.name.trim(), phone: recipient.phone.trim() } : undefined,
+                items: activeItems.map(item => ({
+                    inventory_id: item.inventory_id,
+                    product_id: item.product_id,
+                    quantity: item.quantity
+                }))
+            });
+            setQuotedTotal(session.amount);
+
+            await initializePayment({
+                email: user.email,
+                amountKobo: session.amountKobo,
+                reference: session.reference,
+                metadata: {
+                    checkout_reference: session.reference,
+                    custom_fields: [
+                        { display_name: 'Subtotal', variable_name: 'subtotal', value: session.subtotal },
+                        { display_name: method === 'pickup' ? 'Pickup' : 'Delivery', variable_name: 'delivery', value: session.deliveryFee },
+                    ]
+                },
+                onSuccess: (reference) => finalizeOrder(reference),
+            });
+        } catch (err) {
+            if (err.code === 'PRESCRIPTION_REQUIRED') {
+                setCurrentStep(1);
+                setShortfalls(err.details?.shortfalls?.length ? err.details.shortfalls : [{ product_name: 'Prescription-only medicine', needed: 1, available: 0 }]);
+                return;
+            }
+            setError(err.message || 'Unable to start payment.');
         } finally {
             setLoading(false);
         }
@@ -175,180 +190,223 @@ const Checkout = () => {
 
     if (success) {
         return (
-            <div className="container mx-auto px-6 py-24 flex justify-center">
-                <div className="glass-card p-12 text-center max-w-lg border-green-100 bg-green-50/20">
-                    <div className="w-24 h-24 bg-green-100 rounded-full flex items-center justify-center text-green-600 mx-auto mb-8 shadow-inner shadow-green-200">
-                        <CheckCircle size={48} />
+            <div className="page-container flex justify-center py-20">
+                <div className="w-full max-w-md">
+                    <CheckCircle2 className="size-8 text-emerald-600" aria-hidden="true" />
+                    <h1 className="mt-5 text-3xl font-semibold">Order confirmed</h1>
+                    <p className="mt-2 text-muted">
+                        Thanks — order <span className="font-mono text-ink">#{orderRef}</span> has been paid and sent to the pharmacy.
+                        We’ll notify you as it moves along.
+                    </p>
+                    <div className="mt-8 flex gap-3">
+                        <Button to="/customer/orders">Track order</Button>
+                        <Button variant="secondary" to="/customer/browse">Keep shopping</Button>
                     </div>
-                    <h2 className="text-4xl font-black text-gray-900 mb-4">Great Success!</h2>
-                    <p className="text-gray-600 mb-8 font-medium">Your order <span className="text-primary font-bold">#{orderRef}</span> is confirmed. Tracking is now available in your dashboard.</p>
-                    <button onClick={() => navigate('/customer')} className="btn btn-primary w-full py-4 text-lg shadow-xl shadow-blue-500/30">Go to Dashboard</button>
                 </div>
             </div>
         );
     }
 
-    if (activeItems.length === 0) return (
-        <div className="container mx-auto px-6 py-24 text-center">
-            <div className="inline-block p-6 bg-gray-50 rounded-3xl mb-6">
-                <Truck className="text-gray-300" size={60} />
+    if (activeItems.length === 0) {
+        return (
+            <div className="page-container py-16">
+                <EmptyState icon={ShoppingBag} title="Your bag is empty" action={<Button to="/customer/browse">Shop medicines</Button>}>
+                    Add medicines to your bag, or use “Buy now” on any product.
+                </EmptyState>
             </div>
-            <h2 className="text-3xl font-bold mb-4 text-gray-800">Your bag is empty</h2>
-            <p className="text-gray-500 mb-8">Add something to your cart or use "Buy Now" on any product.</p>
-            <button onClick={() => navigate('/customer/browse')} className="btn btn-primary px-8">Browse Products</button>
-        </div>
-    );
+        );
+    }
 
     return (
-        <div className="container mx-auto px-4 sm:px-6 py-12 max-w-6xl animate-in fade-in duration-500">
-            {/* Mobile Summary Badge (Quick view) */}
-            <div className="lg:hidden flex items-center justify-between p-4 bg-primary text-white rounded-2xl mb-6 shadow-xl shadow-blue-500/20">
-                <div className="flex flex-col">
-                    <span className="text-[10px] font-black uppercase tracking-widest opacity-80">Total Due</span>
-                    <span className="text-xl font-black">₦{finalTotal.toLocaleString()}</span>
-                </div>
-                <div className="flex items-center gap-2 px-3 py-1 bg-white/20 rounded-lg text-[10px] font-bold">
-                    <ShoppingBag size={14} /> {activeItems.length} Items
-                </div>
-            </div>
+        <div className="page-container py-10 sm:py-14">
+            <h1 className="text-3xl font-semibold">Checkout</h1>
 
-            <div className="flex flex-col lg:flex-row gap-10">
-                <div className="lg:w-2/3 order-2 lg:order-1 space-y-8">
-                    {/* Stepper Component */}
-                    <div className="flex items-center gap-3 sm:gap-4 mb-8 overflow-x-auto pb-4 no-scrollbar">
-                        {[1, 2, 3].map(step => (
-                            <div key={step} className="flex-shrink-0 flex items-center gap-3">
-                                <div className={`w-10 h-10 rounded-2xl flex items-center justify-center font-bold text-sm transition-all ${
-                                    currentStep === step ? 'bg-primary text-white shadow-lg shadow-blue-500/30 ring-4 ring-blue-50' : 
-                                    currentStep > step ? 'bg-green-500 text-white' : 'bg-gray-100 text-gray-400 font-black'
-                                }`}>
-                                    {currentStep > step ? <CheckCircle size={18} /> : step}
-                                </div>
-                                <span className={`text-xs font-bold uppercase tracking-wider hidden sm:block ${currentStep === step ? 'text-gray-900' : 'text-gray-400'}`}>
-                                    {step === 1 ? 'Review' : step === 2 ? 'Shipping' : 'Payment'}
-                                </span>
-                                {step < 3 && <div className="w-8 sm:w-12 h-1 bg-gray-100 rounded-full" />}
-                            </div>
-                        ))}
-                    </div>
+            <ol className="mt-6 flex items-center gap-2 text-sm" aria-label="Checkout progress">
+                {STEPS.map((label, index) => {
+                    const step = index + 1;
+                    const state = currentStep === step ? 'current' : currentStep > step ? 'done' : 'todo';
+                    return (
+                        <li key={label} className="flex items-center gap-2" aria-current={state === 'current' ? 'step' : undefined}>
+                            <span className={`flex size-6 items-center justify-center rounded-full text-xs font-medium ${state === 'todo' ? 'border border-line text-muted' : 'bg-brand-600 text-white'}`}>
+                                {state === 'done' ? <Check className="size-3.5" /> : step}
+                            </span>
+                            <span className={state === 'todo' ? 'text-muted' : 'font-medium text-ink'}>{label}</span>
+                            {step < STEPS.length && <span className="mx-1 h-px w-6 bg-line sm:w-10" aria-hidden="true" />}
+                        </li>
+                    );
+                })}
+            </ol>
 
+            <div className="mt-8 grid items-start gap-8 lg:grid-cols-[1fr_360px]">
+                <div className="space-y-6">
                     {currentStep === 1 && (
-                        <div className="glass-card p-8 space-y-6 relative overflow-hidden">
-                            {isInstantBuy && (
-                                <div className="absolute top-0 right-0 bg-orange-500 text-white px-6 py-1 text-[10px] font-black uppercase tracking-[0.2em] transform rotate-45 translate-x-[2.5rem] translate-y-[0.8rem] shadow-lg">
-                                    Instant Buy
-                                </div>
-                            )}
-                            <h2 className="text-2xl font-black text-gray-900">Review Selection</h2>
-                            <div className="space-y-4">
-                                {activeItems.map(item => (
-                                    <div key={item.id} className="flex justify-between items-center py-4 border-b border-gray-50 last:border-0">
-                                        <div className="flex items-center gap-4">
-                                            <div className="w-16 h-16 bg-gray-50 rounded-xl p-2 border border-gray-100">
-                                                <img src={item.image || '/placeholder-med.jpg'} alt={item.name} className="w-full h-full object-contain" />
-                                            </div>
-                                            <div>
-                                                <h4 className="font-bold text-gray-800">{item.name}</h4>
-                                                <p className="text-xs text-gray-400">Qty: {item.quantity}</p>
-                                            </div>
+                        <Card>
+                            <CardHeader title="Review your items" description={isInstantBuy ? 'Buying this item on its own.' : `${activeItems.length} item${activeItems.length === 1 ? '' : 's'} from one pharmacy.`} />
+                            <ul className="divide-y divide-line">
+                                {activeItems.map((item) => (
+                                    <li key={item.cart_key} className="flex items-center gap-4 px-5 py-4">
+                                        <div className="size-14 shrink-0 overflow-hidden rounded-md border border-line bg-surface p-1.5">
+                                            <img src={item.image || PLACEHOLDER_PRODUCT_IMAGE} alt="" className="size-full object-contain" />
                                         </div>
-                                        <span className="font-black text-sm">₦{(item.price * item.quantity).toLocaleString()}</span>
-                                    </div>
+                                        <div className="min-w-0 flex-1">
+                                            <p className="truncate text-sm font-medium">{item.name}</p>
+                                            <p className="text-[13px] text-muted">
+                                                {item.quantity} × {formatNaira(item.price)}{item.is_bulk_price ? ' (wholesale)' : ''}
+                                            </p>
+                                        </div>
+                                        {item.type === 'pom' && <Badge tone="warning">Prescription</Badge>}
+                                        <span className="text-sm font-medium tabular">{formatNaira(item.line_total)}</span>
+                                    </li>
                                 ))}
-                            </div>
+                            </ul>
                             {hasPomItems && (
-                                <div className="p-4 bg-red-50/50 border border-red-100 rounded-2xl flex gap-3 text-red-600">
-                                    <AlertCircle className="flex-shrink-0" size={18} />
-                                    <span className="text-[10px] font-black uppercase tracking-widest leading-relaxed">POM Item Verification Required</span>
+                                <div className="border-t border-line p-5">
+                                    <Alert tone="warning" title="Prescription required">
+                                        This order includes prescription-only medicine. A pharmacist must have verified a current prescription that covers each medicine and quantity before you can pay.
+                                    </Alert>
                                 </div>
                             )}
-                        </div>
+                        </Card>
                     )}
 
                     {currentStep === 2 && (
-                        <div className="glass-card p-8 space-y-6">
-                            <div className="flex items-center gap-3 mb-2">
-                                <MapPin className="text-primary" size={24} />
-                                <h2 className="text-2xl font-black text-gray-900">Shipping</h2>
-                            </div>
-                            <div className="space-y-4">
-                                <textarea
-                                    id="shipping-address"
-                                    name="shipping_address"
-                                    value={address}
-                                    onChange={(e) => setAddress(e.target.value)}
-                                    className="w-full bg-gray-50 border-none rounded-2xl p-6 text-sm font-medium focus:ring-4 ring-primary/10 transition-all outline-none h-32"
-                                    placeholder="Enter your detailed delivery address..."
-                                />
-                                <div className="p-4 bg-blue-50/50 border border-blue-100 rounded-2xl text-[10px] font-bold text-primary flex items-center gap-2 uppercase tracking-widest">
-                                    <Truck size={14} /> Est. Delivery: 24 Hours
+                        <Card>
+                            <CardHeader title="How would you like to get your order?" />
+                            <div className="space-y-6 p-5">
+                                <div role="radiogroup" aria-label="Delivery or pickup" className="grid gap-3 sm:grid-cols-2">
+                                    {[
+                                        { value: 'delivery', icon: Truck, title: 'Deliver to me', detail: formatNaira(deliveryFeeFor('delivery')), note: 'Sent to an address you choose' },
+                                        { value: 'pickup', icon: Store, title: 'Pick up from the pharmacy', detail: 'Free', note: pharmacy ? pharmacy.name : 'Collect when it’s ready' },
+                                    ].map((option) => {
+                                        const selected = method === option.value;
+                                        return (
+                                            <button
+                                                key={option.value}
+                                                type="button"
+                                                role="radio"
+                                                aria-checked={selected}
+                                                onClick={() => { setMethod(option.value); setError(null); }}
+                                                className={`flex gap-3 rounded-lg border p-4 text-left transition-colors ${selected ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-line hover:border-line-strong'}`}
+                                            >
+                                                <option.icon className={`mt-0.5 size-5 shrink-0 ${selected ? 'text-brand-600' : 'text-muted'}`} aria-hidden="true" />
+                                                <span className="min-w-0 flex-1">
+                                                    <span className="flex items-baseline justify-between gap-2">
+                                                        <span className="text-sm font-medium">{option.title}</span>
+                                                        <span className="text-sm tabular">{option.detail}</span>
+                                                    </span>
+                                                    <span className="mt-0.5 block truncate text-[13px] text-muted">{option.note}</span>
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                {method === 'delivery' ? (
+                                    <Textarea
+                                        label="Delivery address"
+                                        rows={3}
+                                        value={address}
+                                        onChange={(e) => setAddress(e.target.value)}
+                                        autoComplete="street-address"
+                                        hint="House number, street, area, city and any landmark that helps the rider."
+                                    />
+                                ) : (
+                                    <div className="rounded-lg border border-line bg-surface p-4 text-sm">
+                                        <p className="font-medium">{pharmacy?.name || 'The pharmacy'}</p>
+                                        {pharmacy?.address && <p className="mt-0.5 text-muted">{pharmacy.address}</p>}
+                                        <p className="mt-2 text-muted">We’ll notify you when your order is ready to collect. Bring your order number{hasPomItems ? ' and ID, as it includes prescription medicine' : ''}.</p>
+                                    </div>
+                                )}
+
+                                <div className="border-t border-line pt-5">
+                                    <label className="flex cursor-pointer gap-3">
+                                        <input
+                                            type="checkbox"
+                                            checked={forSomeoneElse}
+                                            onChange={(e) => setForSomeoneElse(e.target.checked)}
+                                            className="mt-0.5 size-4 rounded border-line-strong text-brand-600 focus:ring-brand-500"
+                                        />
+                                        <span>
+                                            <span className="block text-sm font-medium">This order is for someone else</span>
+                                            <span className="block text-[13px] text-muted">
+                                                {method === 'pickup' ? 'They’ll collect it' : 'We’ll deliver to them'} and the pharmacy will contact them if needed. You still pay and receive the updates.
+                                            </span>
+                                        </span>
+                                    </label>
+                                    {forSomeoneElse && (
+                                        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                                            <Input label="Their full name" value={recipient.name} onChange={(e) => setRecipient((r) => ({ ...r, name: e.target.value }))} autoComplete="off" />
+                                            <Input label="Their phone number" type="tel" value={recipient.phone} onChange={(e) => setRecipient((r) => ({ ...r, phone: e.target.value }))} placeholder="0803 123 4567" autoComplete="off" />
+                                        </div>
+                                    )}
                                 </div>
                             </div>
-                        </div>
+                        </Card>
                     )}
 
                     {currentStep === 3 && (
-                        <div className="glass-card p-12 text-center space-y-6">
-                            <div className="w-20 h-20 bg-blue-50 text-primary rounded-[2rem] flex items-center justify-center mx-auto shadow-inner mb-2">
-                                <CreditCard size={32} />
+                        <Card>
+                            <CardHeader title="Payment" />
+                            <div className="space-y-4 p-5 text-sm">
+                                <DescriptionList items={[
+                                    method === 'delivery'
+                                        ? { term: 'Deliver to', detail: <span className="whitespace-pre-line">{address.trim()}</span> }
+                                        : { term: 'Pick up from', detail: pharmacy ? `${pharmacy.name}, ${pharmacy.address}` : 'The pharmacy' },
+                                    forSomeoneElse && { term: 'For', detail: `${recipient.name.trim()} · ${recipient.phone.trim()}` },
+                                    { term: 'Amount', detail: formatNaira(finalTotal) },
+                                ]} />
+                                <p className="flex items-center gap-2 text-muted">
+                                    <Lock className="size-4" aria-hidden="true" /> You’ll pay in a secure Paystack window. We never see your card details.
+                                </p>
                             </div>
-                            <h2 className="text-2xl font-black">Final Step</h2>
-                            <p className="text-gray-500 text-sm max-w-xs mx-auto">Paystack handles your payment securely. Click below to pay <span className="text-primary font-bold">₦{finalTotal.toLocaleString()}</span></p>
-                            <img src="https://checkout.paystack.com/assets/img/paystack-badge-light.png" alt="Paystack" className="h-5 mx-auto opacity-50" />
-                        </div>
+                        </Card>
                     )}
 
-                    <div className="flex justify-between items-center gap-4">
-                        {currentStep > 1 ? (
-                            <button onClick={() => setCurrentStep(currentStep - 1)} className="flex items-center gap-2 text-gray-400 font-bold hover:text-gray-700 transition-all">
-                                <ArrowLeft size={20} /> Back
-                            </button>
-                        ) : <div />}
+                    {needsPrescription && (
+                        <Alert
+                            tone="danger"
+                            title="Your prescriptions don’t cover this order yet"
+                            action={<Button size="sm" variant="secondary" to="/customer/prescriptions">Upload prescription</Button>}
+                        >
+                            <ul className="mb-2 list-disc pl-5">
+                                {shortfalls.map((s) => (
+                                    <li key={s.product_id || s.product_name}>
+                                        {s.product_name}: {s.available > 0 ? `${s.available} of ${s.needed} covered` : 'not covered'}
+                                    </li>
+                                ))}
+                            </ul>
+                            Upload a current prescription for {shortfalls.length === 1 ? 'it' : 'these'}, or reduce the quantity. We’ll let you know once a pharmacist has verified it. Your bag will be waiting.
+                        </Alert>
+                    )}
+                    {error && <Alert tone="danger">{error}</Alert>}
 
+                    <div className="flex items-center justify-between gap-3">
+                        {currentStep > 1 ? (
+                            <Button variant="ghost" onClick={() => { setError(null); setCurrentStep(currentStep - 1); }}>
+                                <ArrowLeft /> Back
+                            </Button>
+                        ) : <span />}
                         {currentStep < 3 ? (
-                            <button 
-                                onClick={handleNextStep}
-                                disabled={loading}
-                                className="btn btn-primary px-10 gap-2 h-14 text-lg shadow-xl shadow-blue-500/20"
-                            >
-                                {loading ? <Loader2 className="animate-spin" /> : <>Continue <ArrowRight size={20} /></>}
-                            </button>
+                            <Button size="lg" onClick={handleNextStep} loading={loading}>Continue <ArrowRight /></Button>
                         ) : (
-                            <button 
-                                onClick={handlePayment}
-                                disabled={paymentLoading || loading}
-                                className="btn btn-primary px-12 gap-2 h-14 text-lg shadow-xl shadow-blue-500/20 bg-blue-600 hover:bg-blue-700"
-                            >
-                                {paymentLoading ? <Loader2 className="animate-spin" /> : <>Complete Payment</>}
-                            </button>
+                            <Button size="lg" onClick={handlePayment} loading={paymentLoading || loading}>Pay {formatNaira(finalTotal)}</Button>
                         )}
                     </div>
                 </div>
 
-                {/* Sticky Summary Sidebar */}
-                <div className="lg:w-1/3">
-                    <div className="glass-card p-8 sticky top-24 bg-white/40">
-                        <h3 className="font-bold text-gray-800 mb-6">Summary</h3>
-                        <div className="space-y-4 mb-6">
-                            <div className="flex justify-between text-sm text-gray-500 font-medium">
-                                <span>Subtotal</span>
-                                <span>₦{activeSubtotal.toLocaleString()}</span>
-                            </div>
-                            <div className="flex justify-between text-sm text-gray-500 font-medium">
-                                <span>Shipping</span>
-                                <span>₦{deliveryFee.toLocaleString()}</span>
-                            </div>
-                            <div className="pt-4 border-t border-gray-100 flex justify-between items-end">
-                                <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Total to Pay</span>
-                                <span className="text-3xl font-black text-primary tracking-tighter">₦{finalTotal.toLocaleString()}</span>
-                            </div>
-                        </div>
-                        <div className="flex items-center gap-2 p-3 bg-gray-50 rounded-xl">
-                            <Lock size={14} className="text-green-500" />
-                            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Encrypted Checkout</span>
+                <Card as="aside" className="lg:sticky lg:top-24">
+                    <CardHeader title="Order summary" />
+                    <div className="p-5">
+                        <DescriptionList items={[
+                            { term: 'Subtotal', detail: formatNaira(activeSubtotal) },
+                            { term: method === 'pickup' ? 'Pickup' : 'Delivery', detail: deliveryFee ? formatNaira(deliveryFee) : 'Free' },
+                        ]} />
+                        <div className="mt-2 flex items-baseline justify-between border-t border-line pt-4">
+                            <span className="text-sm font-medium">Total</span>
+                            <span className="text-xl font-semibold tabular">{formatNaira(finalTotal)}</span>
                         </div>
                     </div>
-                </div>
+                </Card>
             </div>
         </div>
     );

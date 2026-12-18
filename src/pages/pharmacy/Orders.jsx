@@ -1,232 +1,267 @@
-import { useState, useEffect, useCallback } from 'react';
-import { ShoppingBag, Loader2, FileText, AlertCircle } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { FileText, ShoppingBag } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { apiPost } from '../../lib/apiClient';
 import { useAuth } from '../../context/AuthContext';
+import { nextOrderStatuses } from '../../../shared/validation';
+import { formatDate, formatNaira, shortId } from '../../lib/format';
+import Button from '../../components/ui/Button';
+import StatusBadge from '../../components/StatusBadge';
+import { Card } from '../../components/ui/Card';
+import { Alert, Badge, EmptyState, PageLoader } from '../../components/ui/Feedback';
+import { DescriptionList, PageHeader, Segmented } from '../../components/ui/Layout';
+import PrescriptionFiles from '../../components/PrescriptionFiles';
 
-const PharmacyOrders = () => {
-    const { profile } = useAuth();
-    const [orders, setOrders] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [filter, setFilter] = useState('all');
-    const [selectedOrder, setSelectedOrder] = useState(null);
+const actionLabel = (status, method) => ({
+    processing: 'Start processing',
+    dispatched: 'Mark as dispatched',
+    ready_for_pickup: 'Mark ready for pickup',
+    delivered: method === 'pickup' ? 'Mark as collected' : 'Mark as delivered',
+    cancelled: 'Cancel order',
+}[status]);
+const FILTERS = ['all', 'pending', 'processing', 'dispatched', 'ready_for_pickup', 'delivered', 'cancelled'];
+const FILTER_LABELS = { pending: 'New', ready_for_pickup: 'Ready for pickup' };
 
-    const fetchOrders = useCallback(async () => {
+const fetchOrders = (pharmacyId) => supabase
+    .from('orders')
+    .select(`*, customer:profiles(full_name, email), items:order_items(*, product:products(name, type)),
+        rx_links:order_prescription_items(quantity, released_at,
+            prescription_item:prescription_items(product:products(name),
+                prescription:prescriptions(id, prescriber_name, prescriber_license, prescriber_facility, issued_on, valid_until)))`)
+    .eq('pharmacy_id', pharmacyId)
+    .order('created_at', { ascending: false });
+
+const calendarDate = (isoDate) => (isoDate ? formatDate(`${isoDate}T12:00:00`) : '—');
+
+/** The prescriptions an order was dispensed against, with what it drew from each. */
+const groupPrescriptions = (order) => {
+    const byId = new Map();
+    for (const link of order.rx_links || []) {
+        const rx = link.prescription_item?.prescription;
+        if (!rx) continue;
+        const entry = byId.get(rx.id) || { ...rx, lines: [] };
+        entry.lines.push({ name: link.prescription_item.product?.name, quantity: link.quantity, released: Boolean(link.released_at) });
+        byId.set(rx.id, entry);
+    }
+    return [...byId.values()];
+};
+
+const OrderPrescriptions = ({ order }) => {
+    const [openId, setOpenId] = useState(null);
+    const prescriptions = groupPrescriptions(order);
+
+    if (prescriptions.length === 0) {
+        return <Alert tone="warning">No prescription is linked to this order. Orders placed before prescription tracking won’t have one; check the customer’s prescription before dispensing.</Alert>;
+    }
+
+    return (
+        <div className="space-y-3">
+            <p className="text-[13px] text-muted">Dispensed against</p>
+            {prescriptions.map((rx) => (
+                <div key={rx.id} className="rounded-md border border-line">
+                    <div className="space-y-1 px-3 py-2.5">
+                        <p className="font-medium">{rx.prescriber_name}{rx.prescriber_license ? <span className="font-normal text-muted"> · {rx.prescriber_license}</span> : null}</p>
+                        <p className="text-[13px] text-muted">
+                            {rx.prescriber_facility ? `${rx.prescriber_facility} · ` : ''}Written {calendarDate(rx.issued_on)} · valid until {calendarDate(rx.valid_until)}
+                        </p>
+                        <ul className="text-[13px] text-ink-soft">
+                            {rx.lines.map((line) => (
+                                <li key={line.name}>{line.name} × {line.quantity}{line.released ? ' (returned on cancellation)' : ''}</li>
+                            ))}
+                        </ul>
+                    </div>
+                    <div className="border-t border-line px-3 py-2">
+                        {openId === rx.id ? <PrescriptionFiles prescriptionId={rx.id} /> : (
+                            <Button variant="ghost" size="sm" onClick={() => setOpenId(rx.id)}><FileText /> View prescription</Button>
+                        )}
+                    </div>
+                </div>
+            ))}
+        </div>
+    );
+};
+
+const itemsTotal = (order) => (order.items || []).reduce((sum, i) => sum + Number(i.unit_price) * i.quantity, 0);
+
+const OrderPanel = ({ order, onChanged }) => {
+    const [busy, setBusy] = useState(null);
+    const [error, setError] = useState(null);
+    const nextStatuses = nextOrderStatuses(order.status, order.fulfillment_method);
+    const hasPom = (order.items || []).some((i) => i.product?.type === 'pom');
+
+    const update = async (status) => {
+        if (status === 'cancelled' && !window.confirm('Cancel this order? Stock goes back into your inventory and the customer is notified.')) return;
+        setBusy(status);
+        setError(null);
         try {
-            setLoading(true);
-            const { data, error } = await supabase
-                .from('orders')
-                .select(`
-                    *,
-                    customer:profiles(*),
-                    items:order_items(
-                        *,
-                        product:products(*)
-                    )
-                `)
-                .eq('pharmacy_id', profile.id)
-                .order('created_at', { ascending: false });
-
-            if (error) throw error;
-            setOrders((data || []).map(order => ({
-                ...order,
-                total_pharmacy_amount: (order.items || []).reduce(
-                    (total, item) => total + (Number(item.unit_price) * item.quantity),
-                    0
-                )
-            })));
-        } catch (error) {
-            console.error('Error fetching orders:', error);
-        } finally {
-            setLoading(false);
-        }
-    }, [profile]);
-
-    useEffect(() => {
-        if (profile?.id) {
-            fetchOrders();
-        }
-    }, [profile, fetchOrders]);
-
-    const updateOrderStatus = async (orderId, newStatus) => {
-        try {
-            const { data: { session } } = await supabase.auth.getSession();
-            if (!session?.access_token) {
-                throw new Error('Your session expired. Please sign in again.');
-            }
-
-            const response = await fetch(`/api/orders/${orderId}/status`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${session.access_token}`
-                },
-                body: JSON.stringify({ status: newStatus })
-            });
-
-            const result = await response.json();
-            if (!response.ok) {
-                throw new Error(result.message || 'Failed to update status');
-            }
-
-            await fetchOrders();
-            setSelectedOrder(null);
-        } catch (error) {
-            console.error('Error updating order:', error);
-            alert(error.message || 'Failed to update status');
+            await apiPost(`/api/orders/${order.id}/status`, { status });
+            onChanged();
+        } catch (err) {
+            setError(err.message || 'Couldn’t update the order.');
+            setBusy(null);
         }
     };
 
-    const filteredOrders = orders.filter(order =>
-        filter === 'all' ? true : order.status === filter
-    );
+    return (
+        <Card className="lg:sticky lg:top-20">
+            <div className="flex items-center justify-between border-b border-line px-5 py-4">
+                <div>
+                    <p className="font-mono text-sm">{shortId(order.id)}</p>
+                    <p className="text-[13px] text-muted">{formatDate(order.created_at)}</p>
+                </div>
+                <StatusBadge status={order.status} method={order.fulfillment_method} />
+            </div>
+            <div className="space-y-5 p-5 text-sm">
+                <div className="flex items-center gap-2">
+                    {order.fulfillment_method === 'pickup'
+                        ? <Badge tone="brand">Customer pickup</Badge>
+                        : <Badge>Delivery</Badge>}
+                </div>
+                <div>
+                    <p className="text-[13px] text-muted">Ordered by</p>
+                    <p className="font-medium">{order.customer?.full_name || 'Customer'}</p>
+                    {order.customer?.email && <p className="text-muted">{order.customer.email}</p>}
+                </div>
+                {order.recipient_name && (
+                    <div>
+                        <p className="text-[13px] text-muted">{order.fulfillment_method === 'pickup' ? 'Will be collected by' : 'Deliver to'}</p>
+                        <p className="font-medium">{order.recipient_name}</p>
+                        <a href={`tel:${order.recipient_phone}`} className="link">{order.recipient_phone}</a>
+                    </div>
+                )}
+                {order.fulfillment_method === 'delivery' && (
+                    <div>
+                        <p className="text-[13px] text-muted">Delivery address</p>
+                        <p className="whitespace-pre-line text-ink-soft">{order.shipping_address}</p>
+                    </div>
+                )}
 
-    if (loading) return <div className="flex items-center justify-center h-64"><Loader2 className="animate-spin text-primary" size={40} /></div>;
+                <ul className="divide-y divide-line border-y border-line">
+                    {(order.items || []).map((item) => (
+                        <li key={item.id} className="flex justify-between gap-3 py-2.5">
+                            <span>
+                                {item.product?.name} <span className="text-muted">× {item.quantity}</span>
+                                {item.product?.type === 'pom' && <Badge tone="warning" className="ml-2">POM</Badge>}
+                            </span>
+                            <span className="tabular">{formatNaira(Number(item.unit_price) * item.quantity)}</span>
+                        </li>
+                    ))}
+                </ul>
+
+                <DescriptionList items={[
+                    { term: 'Items', detail: formatNaira(itemsTotal(order)) },
+                    { term: 'Customer paid (incl. delivery)', detail: formatNaira(order.total_amount) },
+                ]} />
+
+                {hasPom && <OrderPrescriptions order={order} />}
+                {error && <Alert tone="danger">{error}</Alert>}
+
+                {nextStatuses.length === 0 ? (
+                    <p className="text-muted">This order is {order.status}. No further updates are needed.</p>
+                ) : (
+                    <div className="flex flex-col gap-2">
+                        {nextStatuses.filter((s) => s !== 'cancelled').map((status) => (
+                            <Button key={status} onClick={() => update(status)} loading={busy === status} disabled={Boolean(busy)}>{actionLabel(status, order.fulfillment_method)}</Button>
+                        ))}
+                        {nextStatuses.includes('cancelled') && (
+                            <Button variant="danger-ghost" onClick={() => update('cancelled')} loading={busy === 'cancelled'} disabled={Boolean(busy)}>Cancel order</Button>
+                        )}
+                    </div>
+                )}
+            </div>
+        </Card>
+    );
+};
+
+const PharmacyOrders = () => {
+    const { pharmacy } = useAuth();
+    const [state, setState] = useState({ loading: true, error: null, orders: [] });
+    const [filter, setFilter] = useState('pending');
+    const [selectedId, setSelectedId] = useState(null);
+
+    useEffect(() => {
+        if (!pharmacy?.id) return undefined;
+        let cancelled = false;
+        fetchOrders(pharmacy.id).then(({ data, error }) => {
+            if (!cancelled) setState({ loading: false, error: error ? 'We couldn’t load your orders.' : null, orders: data || [] });
+        });
+        return () => { cancelled = true; };
+    }, [pharmacy?.id]);
+
+    const reload = async () => {
+        const { data, error } = await fetchOrders(pharmacy.id);
+        setState({ loading: false, error: error ? 'We couldn’t load your orders.' : null, orders: data || [] });
+        setSelectedId(null);
+    };
+
+    const counts = useMemo(() => Object.fromEntries(FILTERS.map((f) => [
+        f, f === 'all' ? state.orders.length : state.orders.filter((o) => o.status === f).length,
+    ])), [state.orders]);
+
+    const visible = state.orders.filter((o) => filter === 'all' || o.status === filter);
+    const selected = visible.find((o) => o.id === selectedId) || null;
+
+    if (state.loading) return <PageLoader />;
 
     return (
-        <div className="space-y-6">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                    <h2 className="text-xl font-bold text-gray-800">Order Management</h2>
-                    <p className="text-gray-500 text-sm">Track and process your incoming medicine orders</p>
-                </div>
-                <div className="flex gap-2 bg-white/50 p-1 rounded-2xl border border-gray-100 shadow-sm overflow-x-auto">
-                    {['all', 'pending', 'processing', 'delivered', 'cancelled'].map(s => (
-                        <button
-                            key={s}
-                            onClick={() => setFilter(s)}
-                            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${filter === s ? 'bg-primary text-white shadow-md' : 'text-gray-400 hover:bg-white hover:text-gray-600'}`}
-                        >
-                            {s.toUpperCase()}
-                        </button>
-                    ))}
-                </div>
+        <div>
+            <PageHeader title="Orders" description="Paid orders from customers. Move each one along as you prepare and dispatch it." />
+            <div className="mb-4">
+                <Segmented
+                    label="Filter orders"
+                    value={filter}
+                    onChange={(v) => { setFilter(v); setSelectedId(null); }}
+                    options={FILTERS.map((f) => ({ value: f, label: FILTER_LABELS[f] || f, count: counts[f] }))}
+                />
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <div className="lg:col-span-2 space-y-4">
-                    {filteredOrders.length === 0 ? (
-                        <div className="glass-card p-12 text-center text-gray-400 italic">
-                            No {filter !== 'all' ? filter : ''} orders found.
-                        </div>
-                    ) : (
-                        filteredOrders.map(order => (
-                            <div
-                                key={order.id}
-                                onClick={() => setSelectedOrder(order)}
-                                className={`glass-card p-6 cursor-pointer transition-all hover:translate-x-1 group border-l-4 ${order.status === 'delivered' ? 'border-l-green-500' :
-                                        order.status === 'pending' ? 'border-l-amber-500' :
-                                            order.status === 'cancelled' ? 'border-l-red-500' : 'border-l-primary'
-                                    } ${selectedOrder?.id === order.id ? 'ring-2 ring-primary shadow-xl' : ''}`}
-                            >
-                                <div className="flex justify-between items-start mb-4">
-                                    <div>
-                                        <div className="flex items-center gap-2 mb-1">
-                                            <span className="text-xs font-black text-gray-400 tracking-widest">ORDER #{order.id.slice(0, 8)}</span>
-                                            {order.items.some(i => i.product.type === 'pom') && (
-                                                <span className="bg-red-50 text-red-600 text-[10px] font-black px-2 py-0.5 rounded flex items-center gap-1 border border-red-100">
-                                                    <AlertCircle size={10} strokeWidth={3} /> POM ITEMS
-                                                </span>
-                                            )}
-                                        </div>
-                                        <h3 className="font-bold text-gray-900">{order.customer?.full_name || 'Anonymous Customer'}</h3>
-                                    </div>
-                                    <div className="text-right">
-                                        <p className="text-xs text-gray-400 font-medium mb-1">{new Date(order.created_at).toLocaleDateString()}</p>
-                                        <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ${order.status === 'delivered' ? 'bg-green-50 text-green-600' :
-                                                order.status === 'pending' ? 'bg-amber-50 text-amber-600' :
-                                                    'bg-blue-50 text-primary'
-                                            }`}>
-                                            {order.status}
-                                        </span>
-                                    </div>
-                                </div>
+            {state.error && <Alert tone="danger" className="mb-4">{state.error}</Alert>}
 
-                                <div className="flex items-center justify-between pt-4 border-t border-gray-100">
-                                    <div className="flex -space-x-2">
-                                        {order.items.map((item, idx) => (
-                                            <div key={idx} className="w-8 h-8 rounded-full border-2 border-white bg-gray-100 flex items-center justify-center text-[10px] font-bold text-primary">
-                                                {item.product.name[0]}
-                                            </div>
-                                        ))}
-                                    </div>
-                                    <span className="font-black text-gray-900">₦{order.total_pharmacy_amount.toLocaleString()}</span>
-                                </div>
-                            </div>
-                        ))
+            {visible.length === 0 ? (
+                <Card>
+                    <EmptyState icon={ShoppingBag} title={filter === 'pending' ? 'No new orders' : 'No orders here'}>
+                        {filter === 'pending' ? 'New paid orders will appear here, and you’ll get a notification.' : 'Try a different filter.'}
+                    </EmptyState>
+                </Card>
+            ) : (
+                <div className="grid items-start gap-6 lg:grid-cols-[1fr_380px]">
+                    <Card className="overflow-hidden">
+                        <div className="overflow-x-auto">
+                            <table className="data-table">
+                                <thead>
+                                    <tr><th>Order</th><th>Customer</th><th>Method</th><th>Status</th><th className="text-right">Total</th></tr>
+                                </thead>
+                                <tbody>
+                                    {visible.map((order) => (
+                                        <tr
+                                            key={order.id}
+                                            onClick={() => setSelectedId(order.id)}
+                                            className={`cursor-pointer ${order.id === selectedId ? '!bg-brand-50/60' : ''}`}
+                                        >
+                                            <td>
+                                                <button type="button" onClick={() => setSelectedId(order.id)} className="font-mono text-[13px] hover:underline">{shortId(order.id)}</button>
+                                                <p className="text-[12px] text-muted">{formatDate(order.created_at)}</p>
+                                            </td>
+                                            <td>{order.customer?.full_name || '—'}</td>
+                                            <td className="text-muted">{order.fulfillment_method === 'pickup' ? 'Pickup' : 'Delivery'}</td>
+                                            <td><StatusBadge status={order.status} method={order.fulfillment_method} /></td>
+                                            <td className="text-right font-medium tabular">{formatNaira(order.total_amount)}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </Card>
+
+                    {selected ? (
+                        <OrderPanel key={selected.id} order={selected} onChanged={reload} />
+                    ) : (
+                        <Card className="hidden lg:block">
+                            <EmptyState icon={ShoppingBag} title="Select an order">Choose an order to see items, delivery details and next steps.</EmptyState>
+                        </Card>
                     )}
                 </div>
-
-                <div className="lg:col-span-1">
-                    {selectedOrder ? (
-                        <div className="glass-card p-8 sticky top-6 animate-in fade-in slide-in-from-right-4 duration-300">
-                            <h3 className="text-xl font-bold text-gray-900 mb-6">Order Details</h3>
-
-                            <div className="space-y-6">
-                                <section>
-                                    <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">Customer Info</h4>
-                                    <div className="p-4 bg-gray-50 rounded-2xl border border-gray-100">
-                                        <p className="font-bold text-gray-900">{selectedOrder.customer.full_name}</p>
-                                        <p className="text-sm text-gray-500">{selectedOrder.customer.username ? `@${selectedOrder.customer.username}` : ''}</p>
-                                        <p className="text-xs text-gray-400 mt-2">{selectedOrder.shipping_address || 'Standard Delivery'}</p>
-                                    </div>
-                                </section>
-
-                                <section>
-                                    <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">Items</h4>
-                                    <div className="space-y-3">
-                                        {selectedOrder.items.map((item, idx) => (
-                                            <div key={idx} className="flex justify-between text-sm">
-                                                <div>
-                                                    <p className="font-bold text-gray-800">{item.product.name}</p>
-                                                    <p className="text-[10px] text-gray-400">Qty: {item.quantity} × ₦{Number(item.unit_price).toLocaleString()}</p>
-                                                    {item.product.type === 'pom' && (
-                                                        <span className="text-[10px] text-red-500 font-bold flex items-center gap-1 mt-1">
-                                                            <FileText size={10} /> POM Verification Needed
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <span className="font-black text-gray-700">₦{(Number(item.unit_price) * item.quantity).toLocaleString()}</span>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </section>
-
-                                {selectedOrder.items.some(i => i.product.type === 'pom') && (
-                                    <div className="p-4 bg-amber-50 border border-amber-100 rounded-2xl flex gap-3 text-amber-800">
-                                        <AlertCircle className="flex-shrink-0" size={18} />
-                                        <div className="text-[10px] font-bold leading-relaxed">
-                                            Warning: This order contains POM items. Ensure the customer has uploaded a valid prescription before completing the order.
-                                        </div>
-                                    </div>
-                                )}
-
-                                <div className="space-y-3 pt-6 border-t border-gray-100">
-                                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest text-center mb-2">Change Status</p>
-                                    <div className="grid grid-cols-2 gap-2">
-                                        <button
-                                            onClick={() => updateOrderStatus(selectedOrder.id, 'processing')}
-                                            className="py-3 bg-blue-50 text-primary text-xs font-black rounded-xl hover:bg-primary hover:text-white transition-all"
-                                        >START PROCESSING</button>
-                                        <button
-                                            onClick={() => updateOrderStatus(selectedOrder.id, 'delivered')}
-                                            className="py-3 bg-green-500 text-white text-xs font-black rounded-xl shadow-lg shadow-green-200 hover:-translate-y-1 transition-all"
-                                        >MARK DELIVERED</button>
-                                        <button
-                                            onClick={() => updateOrderStatus(selectedOrder.id, 'cancelled')}
-                                            className="py-3 bg-gray-50 text-gray-400 text-xs font-black rounded-xl hover:bg-red-50 hover:text-red-500 transition-all col-span-2"
-                                        >CANCEL ORDER</button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    ) : (
-                        <div className="glass-card p-12 text-center text-gray-400 flex flex-col items-center justify-center gap-4 h-[400px]">
-                            <ShoppingBag size={48} className="opacity-20" />
-                            <p className="text-sm font-medium">Select an order from the list to view details and process it.</p>
-                        </div>
-                    )}
-                </div>
-            </div>
+            )}
         </div>
     );
 };

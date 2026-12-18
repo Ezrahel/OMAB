@@ -1,451 +1,348 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { apiGet, apiPost } from '../lib/apiClient';
+import { normalizeEmail } from '../../shared/validation';
 
 const AuthContext = createContext({});
+
+const PROFILE_EDITABLE_FIELDS = ['full_name', 'username', 'avatar_url'];
+
+/**
+ * Minimal profile used only when the profiles row cannot be read (e.g. transient network error).
+ * The role comes from app_metadata, which users cannot edit — never from user_metadata.
+ */
+const buildFallbackProfile = (authUser) => {
+    if (!authUser) return null;
+    const metadata = authUser.user_metadata || {};
+    return {
+        id: authUser.id,
+        email: authUser.email,
+        full_name: metadata.full_name || authUser.email?.split('@')[0] || 'User',
+        role: authUser.app_metadata?.role === 'admin' ? 'admin' : (metadata.role === 'pharmacy' ? 'pharmacy' : 'customer'),
+        is_superadmin: false,
+    };
+};
+
+const signPrescriptionUrls = async (imageUrls) => {
+    const entries = String(imageUrls || '')
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter(Boolean);
+
+    const signed = await Promise.all(entries.map(async (entry) => {
+        if (/^https?:\/\//.test(entry)) return entry;
+        const { data, error } = await supabase.storage.from('prescriptions').createSignedUrl(entry, 60 * 60);
+        if (error) {
+            console.error('Signed URL error:', error);
+            return '';
+        }
+        return data?.signedUrl || '';
+    }));
+
+    return signed.filter(Boolean).join(',');
+};
+
+/** Columns read for a prescription, including what it covers and how much is left. */
+const PRESCRIPTION_ITEMS = 'items:prescription_items(id, product_id, quantity_approved, quantity_dispensed, product:products(id, name, strength, dosage_form))';
+
+const withSignedUrls = (prescriptions) =>
+    Promise.all((prescriptions || []).map(async (prescription) => ({
+        ...prescription,
+        image_urls: await signPrescriptionUrls(prescription.image_urls),
+    })));
 
 export const AuthProvider = ({ children }) => {
     const [user, setUser] = useState(null);
     const [profile, setProfile] = useState(null);
+    const [pharmacy, setPharmacy] = useState(null);
     const [loading, setLoading] = useState(true);
     const [isRecoverySession, setIsRecoverySession] = useState(false);
 
-    const normalizeEmail = (email) => email.trim().toLowerCase();
-
-    const postJson = async (url, payload) => {
-        const response = await fetch(url, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(payload)
-        });
-
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) {
-            throw new Error(result.message || 'Request failed');
+    /** Loads the profile row and, for pharmacy accounts, the pharmacy row. */
+    const loadIdentity = useCallback(async (authUser) => {
+        if (!authUser) {
+            setProfile(null);
+            setPharmacy(null);
+            return null;
         }
 
-        return result;
-    };
-
-    const fileToBase64 = (file) => new Promise((resolve, reject) => {
-        const reader = new FileReader();
-
-        reader.onload = () => {
-            const result = reader.result;
-            if (typeof result !== 'string') {
-                reject(new Error(`Unable to read ${file.name}`));
-                return;
-            }
-
-            const [, base64 = ''] = result.split(',');
-            resolve({
-                name: file.name,
-                type: file.type,
-                size: file.size,
-                base64
-            });
-        };
-
-        reader.onerror = () => reject(new Error(`Unable to read ${file.name}`));
-        reader.readAsDataURL(file);
-    });
-
-    const buildFallbackProfile = (authUser, overrides = {}) => {
-        if (!authUser) return null;
-
-        const metadata = authUser.user_metadata || {};
-        const derivedName =
-            metadata.full_name ||
-            metadata.name ||
-            authUser.email?.split('@')[0] ||
-            'User';
-
-        return {
-            id: authUser.id,
-            email: authUser.email,
-            full_name: derivedName,
-            role: metadata.role || 'customer',
-            ...overrides
-        };
-    };
-
-    useEffect(() => {
-        let mounted = true;
-        let authBootstrapTimeout;
-
-        const bootstrapAuth = async (currentUser) => {
-            if (!mounted) return;
-
-            setUser(currentUser);
-
-            if (!currentUser) {
-                setProfile(null);
-                setLoading(false);
-                return;
-            }
-
-            await fetchProfile(currentUser.id, currentUser);
-
-            if (mounted) {
-                setLoading(false);
-            }
-        };
-
-        const initAuth = async () => {
-            try {
-                const { data: { session } } = await supabase.auth.getSession();
-                await bootstrapAuth(session?.user ?? null);
-            } catch (err) {
-                console.error("AuthContext: Init error", err);
-                if (mounted) {
-                    setUser(null);
-                    setProfile(null);
-                    setLoading(false);
-                }
-            }
-        };
-
-        authBootstrapTimeout = window.setTimeout(() => {
-            if (mounted) {
-                setLoading(false);
-            }
-        }, 5000);
-
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-            const currentUser = session?.user ?? null;
-
-            if (event === 'PASSWORD_RECOVERY') {
-                setIsRecoverySession(true);
-            } else if (event === 'SIGNED_OUT') {
-                setIsRecoverySession(false);
-            }
-
-            window.setTimeout(() => {
-                void bootstrapAuth(currentUser);
-            }, 0);
-        });
-
-        void initAuth();
-
-        return () => {
-            mounted = false;
-            window.clearTimeout(authBootstrapTimeout);
-            subscription.unsubscribe();
-        };
-    }, []);
-
-    const resolvePrescriptionUrls = async (imageUrls) => {
-        if (!imageUrls) return '';
-
-        const rawEntries = imageUrls
-            .split(',')
-            .map((entry) => entry.trim())
-            .filter(Boolean);
-
-        if (rawEntries.length === 0) return '';
-
-        const signedEntries = await Promise.all(rawEntries.map(async (entry) => {
-            if (entry.startsWith('http://') || entry.startsWith('https://')) {
-                return entry;
-            }
-
-            const { data, error } = await supabase.storage
-                .from('prescriptions')
-                .createSignedUrl(entry, 60 * 60);
-
-            if (error) {
-                console.error('Signed URL error:', error);
-                return '';
-            }
-
-            return data?.signedUrl || '';
-        }));
-
-        return signedEntries.filter(Boolean).join(',');
-    };
-
-    const fetchProfile = async (userId, authUserOverride = null) => {
-        if (!userId) return null;
-
         try {
-            const authUser = authUserOverride || (await supabase.auth.getUser()).data.user;
-
             const [profileRes, pharmacyRes] = await Promise.all([
-                supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
-                supabase.from('pharmacies').select('*').eq('user_id', userId).maybeSingle()
+                supabase.from('profiles').select('*').eq('id', authUser.id).maybeSingle(),
+                supabase.from('pharmacies').select('*').eq('user_id', authUser.id).maybeSingle(),
             ]);
-
             if (profileRes.error) throw profileRes.error;
             if (pharmacyRes.error) throw pharmacyRes.error;
 
-            const { data: profileData } = profileRes;
-            const { data: pharmacyData } = pharmacyRes;
-            const metaRole = authUser?.user_metadata?.role;
+            const nextProfile = {
+                ...buildFallbackProfile(authUser),
+                ...(profileRes.data || {}),
+                email: profileRes.data?.email || authUser.email,
+            };
+            if (pharmacyRes.data && !profileRes.data?.full_name) {
+                nextProfile.full_name = pharmacyRes.data.name;
+            }
 
-            let mergedProfile = buildFallbackProfile(authUser, {
-                role: profileData?.role || metaRole || 'customer'
+            setProfile(nextProfile);
+            setPharmacy(pharmacyRes.data || null);
+            return nextProfile;
+        } catch (error) {
+            console.error('AuthContext: profile fetch error', error);
+            const fallback = buildFallbackProfile(authUser);
+            setProfile(fallback);
+            setPharmacy(null);
+            return fallback;
+        }
+    }, []);
+
+    useEffect(() => {
+        let mounted = true;
+
+        const applySession = async (session) => {
+            const currentUser = session?.user ?? null;
+            if (!mounted) return;
+            setUser(currentUser);
+            await loadIdentity(currentUser);
+            if (mounted) setLoading(false);
+        };
+
+        // Never leave the UI spinning forever if Supabase is unreachable.
+        const safetyTimeout = window.setTimeout(() => mounted && setLoading(false), 5000);
+
+        supabase.auth.getSession()
+            .then(({ data: { session } }) => applySession(session))
+            .catch((error) => {
+                console.error('AuthContext: init error', error);
+                if (mounted) setLoading(false);
             });
 
-            if (profileData) {
-                mergedProfile = { ...mergedProfile, ...profileData };
-            }
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+            if (event === 'PASSWORD_RECOVERY') setIsRecoverySession(true);
+            if (event === 'SIGNED_OUT') setIsRecoverySession(false);
+            if (event === 'INITIAL_SESSION') return; // handled by getSession above
+            // Defer: Supabase recommends not awaiting other Supabase calls inside this callback.
+            window.setTimeout(() => { void applySession(session); }, 0);
+        });
 
-            if (pharmacyData) {
-                // If it's a pharmacy, we merge pharmacy details
-                // We keep 'pharmacy' role and use pharmacy name as fallback if full_name is missing
-                mergedProfile = {
-                    ...mergedProfile,
-                    ...pharmacyData,
-                    role: 'pharmacy',
-                    // Preserve the identity fields from profiles if they exist
-                    full_name: profileData?.full_name || pharmacyData.name,
-                    avatar_url: profileData?.avatar_url || mergedProfile.avatar_url
-                };
-            }
+        return () => {
+            mounted = false;
+            window.clearTimeout(safetyTimeout);
+            subscription.unsubscribe();
+        };
+    }, [loadIdentity]);
 
-            setProfile(mergedProfile);
-            return mergedProfile;
-        } catch (error) {
-            console.error('AuthContext: Profile fetch error', error);
-            const fallbackProfile = buildFallbackProfile(authUserOverride, { id: userId });
-            setProfile(fallbackProfile);
-            return fallbackProfile;
-        }
-    };
-
-    const signIn = async (email, password) => {
-        const normalizedEmail = normalizeEmail(email);
-        const { data, error } = await supabase.auth.signInWithPassword({ email: normalizedEmail, password });
+    const signIn = useCallback(async (email, password) => {
+        const { data, error } = await supabase.auth.signInWithPassword({ email: normalizeEmail(email), password });
         if (error) throw error;
         return data;
-    };
+    }, []);
 
-    const assertEmailAvailable = async (email) => {
-        const normalizedEmail = normalizeEmail(email);
+    const signUpCustomer = useCallback((email, password, fullName, acceptTerms) =>
+        apiPost('/api/auth/register-customer', { email: normalizeEmail(email), password, fullName, acceptTerms }, { auth: false }), []);
 
-        const [{ data: matchingProfiles, error: profileError }, { data: matchingPharmacies, error: pharmacyError }] = await Promise.all([
-            supabase
-                .from('profiles')
-                .select('id')
-                .ilike('email', normalizedEmail)
-                .limit(1),
-            supabase
-                .from('pharmacies')
-                .select('id')
-                .ilike('email', normalizedEmail)
-                .limit(1)
-        ]);
+    /**
+     * Two-step pharmacy registration:
+     *   1. the server validates the application, creates the account and issues signed upload URLs;
+     *   2. each document is uploaded straight to private storage;
+     *   3. the server is told the submission is complete, which alerts the admins.
+     */
+    const signUpPharmacy = useCallback(async (email, password, pharmacyData, files, acceptTerms) => {
+        const fileList = files || [];
+        const { uploads, applicationId } = await apiPost('/api/auth/register-pharmacy', {
+            email: normalizeEmail(email),
+            password,
+            pharmacyData,
+            documents: fileList.map((file) => ({ name: file.name, type: file.type, size: file.size })),
+            acceptTerms,
+        }, { auth: false });
 
-        if (profileError) throw profileError;
-        if (pharmacyError) throw pharmacyError;
+        const failed = [];
+        await Promise.all(uploads.map(async (upload, index) => {
+            const { error } = await supabase.storage
+                .from('pharmacy-docs')
+                .uploadToSignedUrl(upload.path, upload.token, fileList[index], { contentType: fileList[index].type });
+            if (error) {
+                console.error(`Document upload failed for ${upload.name}:`, error);
+                failed.push(upload.name);
+            }
+        }));
 
-        if ((matchingProfiles?.length || 0) > 0 || (matchingPharmacies?.length || 0) > 0) {
-            throw new Error('This email is already registered. Please sign in or use a different email.');
+        if (failed.length > 0) {
+            throw new Error(
+                `Your application was created, but these documents failed to upload: ${failed.join(', ')}. ` +
+                'Please contact support so we can complete your verification.'
+            );
         }
 
-        return normalizedEmail;
-    };
+        // The application is in either way; if this alert fails, admins still see it in their queue.
+        await apiPost(`/api/auth/register-pharmacy/${applicationId}/complete`, {}, { auth: false })
+            .catch((error) => console.error('Could not alert admins about the new application:', error));
+    }, []);
 
-    const signUpCustomer = async (email, password, fullName) => {
-        const normalizedEmail = await assertEmailAvailable(email);
-        return postJson('/api/auth/register-customer', {
-            email: normalizedEmail,
-            password,
-            fullName
-        });
-    };
+    /**
+     * A rejected pharmacy applies again: documents go to its own private folder, then the
+     * server checks they arrived and puts the application back in the review queue.
+     */
+    const resubmitPharmacyApplication = useCallback(async (pharmacyData, files) => {
+        if (!user) throw new Error('You must be signed in.');
+        const safe = (value) => String(value || 'file').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+        const documents = [];
+        for (const [index, file] of (files || []).entries()) {
+            const dot = file.name.lastIndexOf('.');
+            const base = dot > 0 ? file.name.slice(0, dot) : file.name;
+            const extension = dot > 0 ? file.name.slice(dot + 1) : 'bin';
+            const path = `${user.id}/${Date.now()}_${index}_${Math.random().toString(16).slice(2, 10)}_${safe(base)}.${safe(extension)}`;
+            const { error } = await supabase.storage.from('pharmacy-docs').upload(path, file, { contentType: file.type });
+            if (error) throw new Error(`${file.name} didn’t upload: ${error.message}`);
+            documents.push({ path, name: file.name, type: file.type, size: file.size });
+        }
+        await apiPost('/api/pharmacy/reapply', { pharmacyData, documents });
+        await loadIdentity(user);
+    }, [user, loadIdentity]);
 
-    const signUpPharmacy = async (email, password, pharmacyData, files) => {
-        const normalizedEmail = await assertEmailAvailable(email);
-        const documents = await Promise.all((files || []).map(fileToBase64));
+    const resetPassword = useCallback((email) =>
+        apiPost('/api/auth/reset-password', { email: normalizeEmail(email) }, { auth: false }), []);
 
-        return postJson('/api/auth/register-pharmacy', {
-            email: normalizedEmail,
-            password,
-            pharmacyData: {
-                ...pharmacyData,
-                email: normalizedEmail
-            },
-            documents
-        });
-    };
-
-    const resetPassword = async (email) => {
-        const normalizedEmail = normalizeEmail(email);
-        return postJson('/api/auth/reset-password', { email: normalizedEmail });
-    };
-
-    const updatePassword = async (password) => {
+    const updatePassword = useCallback(async (password) => {
         const { data, error } = await supabase.auth.updateUser({ password });
         if (error) throw error;
         return data;
-    };
+    }, []);
 
-    const createAdminAccount = async (email, password, fullName, role = 'admin') => {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (!session?.access_token) {
-            throw new Error('Your session expired. Please sign in again.');
-        }
+    const createAdminAccount = useCallback((email, password, fullName) =>
+        apiPost('/api/admin/create-account', { email, password, fullName }), []);
 
-        const response = await fetch('/api/admin/create-account', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${session.access_token}`
-            },
-            body: JSON.stringify({
-                email,
-                password,
-                fullName,
-                role
-            })
-        });
+    const setUserRole = useCallback((userId, role) =>
+        apiPost(`/api/admin/users/${userId}/role`, { role }), []);
 
-        const result = await response.json();
-        if (!response.ok) {
-            throw new Error(result.message || 'Failed to create admin account');
-        }
-
-        return result;
-    };
-
-    const signOut = async () => {
+    const signOut = useCallback(async () => {
         await supabase.auth.signOut();
         setUser(null);
         setProfile(null);
-    };
+        setPharmacy(null);
+    }, []);
 
-    const updateProfile = async (updates) => {
-        // 1. Update profiles table (Primary source for identity)
-        const { error: profileError } = await supabase
+    const updateProfile = useCallback(async (updates) => {
+        if (!user) throw new Error('You must be signed in.');
+        const allowed = Object.fromEntries(
+            Object.entries(updates).filter(([key]) => PROFILE_EDITABLE_FIELDS.includes(key))
+        );
+
+        const { error } = await supabase
             .from('profiles')
-            .update(updates)
+            .update({ ...allowed, updated_at: new Date().toISOString() })
             .eq('id', user.id);
+        if (error) throw error;
 
-        if (profileError) throw profileError;
-
-        // 2. If pharmacy, sync name if full_name changed
-        if (profile?.role === 'pharmacy' && updates.full_name) {
-            const { error: pharmError } = await supabase
+        if (pharmacy && allowed.full_name) {
+            const { error: pharmacyError } = await supabase
                 .from('pharmacies')
-                .update({ name: updates.full_name })
-                .eq('user_id', user.id);
-
-            if (pharmError) console.error("Sync to pharmacies table failed:", pharmError);
+                .update({ name: allowed.full_name })
+                .eq('id', pharmacy.id);
+            if (pharmacyError) console.error('Pharmacy name sync failed:', pharmacyError);
         }
 
-        await fetchProfile(user.id);
-    };
+        await loadIdentity(user);
+    }, [user, pharmacy, loadIdentity]);
 
-    const uploadAvatar = async (file) => {
-        const fileExt = file.name.split('.').pop();
-        const fileName = `${user.id}/${Date.now()}.${fileExt}`;
+    const uploadAvatar = useCallback(async (file) => {
+        if (!user) throw new Error('You must be signed in.');
+        const extension = file.name.split('.').pop();
+        const path = `${user.id}/${Date.now()}.${extension}`;
 
-        const { error: uploadError } = await supabase.storage
-            .from('profiles')
-            .upload(fileName, file, { upsert: true });
+        const { error } = await supabase.storage.from('profiles').upload(path, file, { upsert: true });
+        if (error) throw error;
 
-        if (uploadError) throw uploadError;
-
-        const { data: { publicUrl } } = supabase.storage
-            .from('profiles')
-            .getPublicUrl(fileName);
-
+        const { data: { publicUrl } } = supabase.storage.from('profiles').getPublicUrl(path);
         await updateProfile({ avatar_url: publicUrl });
         return publicUrl;
-    };
+    }, [user, updateProfile]);
 
-    const uploadPrescriptions = async (files, notes = '') => {
+    /**
+     * @param {File[]} files
+     * @param {string} [notes]
+     * @param {{ prescriberName?: string, issuedOn?: string }} [details] what the customer can read off the paper; the pharmacist confirms it
+     */
+    const uploadPrescriptions = useCallback(async (files, notes = '', details = {}) => {
         if (!user) throw new Error('You must be logged in to upload prescriptions');
 
-        const documentPaths = [];
-        if (files && files.length > 0) {
-            for (const file of files) {
-                const fileExt = file.name.split('.').pop();
-                const fileName = `${user.id}/${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExt}`;
-                const { error: uploadError } = await supabase.storage
-                    .from('prescriptions')
-                    .upload(fileName, file);
-
-                if (uploadError) {
-                    console.error("Prescription upload error:", uploadError);
-                    throw uploadError;
-                }
-
-                documentPaths.push(fileName);
-            }
+        const paths = [];
+        for (const file of files || []) {
+            const extension = file.name.split('.').pop();
+            const path = `${user.id}/${Date.now()}_${Math.random().toString(36).slice(2, 9)}.${extension}`;
+            const { error } = await supabase.storage.from('prescriptions').upload(path, file);
+            if (error) throw error;
+            paths.push(path);
         }
 
-        const { data, error: dbError } = await supabase.from('prescriptions').insert([{
-            customer_id: user.id,
-            image_urls: documentPaths.join(','),
-            notes: notes,
-            status: 'pending'
-        }]).select();
+        const { data, error } = await supabase
+            .from('prescriptions')
+            .insert([{
+                customer_id: user.id,
+                image_urls: paths.join(','),
+                notes,
+                status: 'pending',
+                prescriber_name: details.prescriberName?.trim() || null,
+                issued_on: details.issuedOn || null,
+            }])
+            .select()
+            .single();
+        if (error) throw error;
+        return data;
+    }, [user]);
 
-        if (dbError) {
-            console.error("Prescription DB error:", dbError);
-            throw dbError;
-        }
-
-        return data[0];
-    };
-
-    const fetchPrescriptions = async () => {
+    const fetchPrescriptions = useCallback(async () => {
         if (!user) return [];
         const { data, error } = await supabase
             .from('prescriptions')
-            .select('*')
+            .select(`*, ${PRESCRIPTION_ITEMS}`)
             .eq('customer_id', user.id)
             .order('created_at', { ascending: false });
-
         if (error) {
-            console.error("Fetch prescriptions error:", error);
+            console.error('Fetch prescriptions error:', error);
             return [];
         }
+        return withSignedUrls(data);
+    }, [user]);
 
-        return Promise.all((data || []).map(async (prescription) => ({
-            ...prescription,
-            image_urls: await resolvePrescriptionUrls(prescription.image_urls)
-        })));
-    };
-
-    const fetchAllPrescriptions = async () => {
-        if (!user || profile?.role !== 'pharmacy') return [];
+    /**
+     * Prescriptions a pharmacy or admin may see: the review queue, their own reviews, and
+     * those behind their orders (RLS decides). Files are not included; open them with
+     * getPrescriptionFiles, which logs the access.
+     */
+    const fetchAllPrescriptions = useCallback(async () => {
+        if (!user || !['pharmacy', 'admin'].includes(profile?.role)) return [];
         const { data, error } = await supabase
             .from('prescriptions')
-            .select(`
-                *,
-                customer:profiles(id, full_name, email)
-            `)
+            .select(`*, customer:profiles!prescriptions_customer_id_fkey(id, full_name, email), ${PRESCRIPTION_ITEMS}`)
             .order('created_at', { ascending: false });
-
         if (error) {
-            console.error("Fetch all prescriptions error:", error);
+            console.error('Fetch all prescriptions error:', error);
             return [];
         }
+        return data || [];
+    }, [user, profile?.role]);
 
-        return Promise.all((data || []).map(async (prescription) => ({
-            ...prescription,
-            image_urls: await resolvePrescriptionUrls(prescription.image_urls)
-        })));
-    };
+    /** Short-lived links to a prescription's files, issued (and logged) by the server. */
+    const getPrescriptionFiles = useCallback((prescriptionId) =>
+        apiGet(`/api/prescriptions/${prescriptionId}/files`).then((result) => result.files || []), []);
 
-    const updatePrescriptionStatus = async (prescriptionId, status, pharmacyNotes = '') => {
-        const { data, error } = await supabase
-            .from('prescriptions')
-            .update({ status, pharmacist_notes: pharmacyNotes, verified_by: user?.id || null })
-            .eq('id', prescriptionId)
-            .select();
+    const exportMyData = useCallback(() => apiGet('/api/account/export'), []);
 
-        if (error) throw error;
-        return data[0];
-    };
+    const deleteMyAccount = useCallback(async (password, confirmation) => {
+        await apiPost('/api/account/delete', { password, confirmation });
+        await supabase.auth.signOut().catch(() => {});
+        setUser(null);
+        setProfile(null);
+        setPharmacy(null);
+    }, []);
 
-    const value = {
+    const refreshProfile = useCallback(() => (user ? loadIdentity(user) : Promise.resolve(null)), [user, loadIdentity]);
+
+    const value = useMemo(() => ({
         user,
         profile,
+        pharmacy,
         loading,
         isRecoverySession,
         signIn,
@@ -459,10 +356,19 @@ export const AuthProvider = ({ children }) => {
         uploadPrescriptions,
         fetchPrescriptions,
         fetchAllPrescriptions,
-        updatePrescriptionStatus,
+        getPrescriptionFiles,
+        resubmitPharmacyApplication,
+        exportMyData,
+        deleteMyAccount,
         createAdminAccount,
-        refreshProfile: () => user && fetchProfile(user.id)
-    };
+        setUserRole,
+        refreshProfile,
+    }), [
+        user, profile, pharmacy, loading, isRecoverySession, signIn, signUpCustomer, signUpPharmacy,
+        resetPassword, updatePassword, signOut, updateProfile, uploadAvatar, uploadPrescriptions,
+        fetchPrescriptions, fetchAllPrescriptions, getPrescriptionFiles, resubmitPharmacyApplication, exportMyData, deleteMyAccount,
+        createAdminAccount, setUserRole, refreshProfile,
+    ]);
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

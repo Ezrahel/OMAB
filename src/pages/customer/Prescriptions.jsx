@@ -1,239 +1,195 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { Upload, FileText, CheckCircle, Clock, X, Loader2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ExternalLink, FileText, Upload, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import Button from '../../components/ui/Button';
+import Modal from '../../components/ui/Modal';
+import StatusBadge from '../../components/StatusBadge';
+import { Input, Textarea } from '../../components/ui/Field';
+import { Alert, EmptyState, PageLoader } from '../../components/ui/Feedback';
+import { PageHeader } from '../../components/ui/Layout';
+import { formatDate } from '../../lib/format';
+import { lagosToday, prescriptionDisplayStatus } from '../../../shared/prescriptions';
 
-const Prescriptions = () => {
-    const { uploadPrescriptions, fetchPrescriptions } = useAuth();
-    const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
-    const [uploadStep, setUploadStep] = useState(1); // 1: Select, 2: Review, 3: Success
-    const [prescriptions, setPrescriptions] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [uploading, setUploading] = useState(false);
-    const [selectedFiles, setSelectedFiles] = useState([]);
+const ACCEPTED = 'image/jpeg,image/png,image/webp,image/heic,application/pdf';
+const MAX_BYTES = 10 * 1024 * 1024;
+
+const UploadDialog = ({ open, onClose, onUploaded }) => {
+    const { uploadPrescriptions } = useAuth();
+    const inputRef = useRef(null);
+    const [files, setFiles] = useState([]);
     const [notes, setNotes] = useState('');
-    const fileInputRef = useRef(null);
+    const [prescriberName, setPrescriberName] = useState('');
+    const [issuedOn, setIssuedOn] = useState('');
+    const [error, setError] = useState(null);
+    const [uploading, setUploading] = useState(false);
 
-    const loadPrescriptions = useCallback(async () => {
-        try {
-            const data = await fetchPrescriptions();
-            setPrescriptions(data);
-        } finally {
-            setLoading(false);
-        }
-    }, [fetchPrescriptions]);
+    const reset = () => { setFiles([]); setNotes(''); setPrescriberName(''); setIssuedOn(''); setError(null); };
+    const close = () => { reset(); onClose(); };
 
-    useEffect(() => {
-        loadPrescriptions();
-    }, [loadPrescriptions]);
-
-    const handleFileChange = (e) => {
-        const files = Array.from(e.target.files);
-        setSelectedFiles(files);
-        if (files.length > 0) setUploadStep(2);
+    const addFiles = (incoming) => {
+        const ok = incoming.filter((f) => f.size <= MAX_BYTES);
+        setError(ok.length !== incoming.length ? 'Some files are over 10 MB and were skipped.' : null);
+        setFiles((prev) => [...prev, ...ok].slice(0, 5));
     };
 
-    const handleUpload = async () => {
-        if (selectedFiles.length === 0) return;
+    const submit = async () => {
+        if (files.length === 0) {
+            setError('Choose at least one photo or scan of your prescription.');
+            return;
+        }
         setUploading(true);
+        setError(null);
         try {
-            await uploadPrescriptions(selectedFiles, notes);
-            setUploadStep(3);
-            await loadPrescriptions();
-        } catch (error) {
-            console.error(error);
-            alert("Failed to upload prescriptions: " + error.message);
-            setUploadStep(1);
+            await uploadPrescriptions(files, notes.trim(), { prescriberName, issuedOn });
+            reset();
+            onUploaded();
+        } catch (err) {
+            setError(err.message || 'Upload failed. Please try again.');
         } finally {
             setUploading(false);
         }
     };
 
-    const closeUpload = () => {
-        setIsUploadModalOpen(false);
-        setUploadStep(1);
-        setSelectedFiles([]);
-        setNotes('');
-    };
+    return (
+        <Modal
+            open={open}
+            onClose={close}
+            title="Upload a prescription"
+            description="A pharmacist will review it, usually within a few hours."
+            footer={<>
+                <Button variant="secondary" onClick={close}>Cancel</Button>
+                <Button onClick={submit} loading={uploading}>Upload</Button>
+            </>}
+        >
+            <div className="space-y-5">
+                {error && <Alert tone="danger">{error}</Alert>}
+                <button
+                    type="button"
+                    onClick={() => inputRef.current?.click()}
+                    className="flex w-full flex-col items-center rounded-lg border border-dashed border-line-strong bg-surface px-6 py-8 text-center transition-colors hover:bg-subtle"
+                >
+                    <Upload className="size-5 text-muted" aria-hidden="true" />
+                    <span className="mt-3 text-sm font-medium">Choose files</span>
+                    <span className="mt-0.5 text-[13px] text-muted">Photos or PDF, up to 10 MB each</span>
+                </button>
+                <input ref={inputRef} type="file" multiple accept={ACCEPTED} className="sr-only" onChange={(e) => { addFiles(Array.from(e.target.files || [])); e.target.value = ''; }} />
 
-    const formatDate = (dateString) => {
-        return new Date(dateString).toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric'
-        });
+                {files.length > 0 && (
+                    <ul className="divide-y divide-line rounded-lg border border-line">
+                        {files.map((file, i) => (
+                            <li key={`${file.name}-${i}`} className="flex items-center gap-3 px-3 py-2 text-sm">
+                                <FileText className="size-4 shrink-0 text-muted" aria-hidden="true" />
+                                <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                                <button type="button" onClick={() => setFiles((f) => f.filter((_, j) => j !== i))} className="rounded p-1 text-muted hover:bg-subtle" aria-label={`Remove ${file.name}`}>
+                                    <X className="size-4" />
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+
+                <div className="grid gap-5 sm:grid-cols-2">
+                    <Input label="Doctor’s name" optional value={prescriberName} onChange={(e) => setPrescriberName(e.target.value)} maxLength={120} placeholder="As written on the prescription" />
+                    <Input label="Date on the prescription" optional type="date" value={issuedOn} max={lagosToday()} onChange={(e) => setIssuedOn(e.target.value)} />
+                </div>
+
+                <Textarea label="Note for the pharmacist" optional value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. This is a refill of my usual blood pressure medicine." />
+            </div>
+        </Modal>
+    );
+};
+
+const Prescriptions = () => {
+    const { fetchPrescriptions } = useAuth();
+    const [state, setState] = useState({ loading: true, items: [] });
+    const [dialogOpen, setDialogOpen] = useState(false);
+    const [justUploaded, setJustUploaded] = useState(false);
+
+    useEffect(() => {
+        let cancelled = false;
+        fetchPrescriptions().then((items) => { if (!cancelled) setState({ loading: false, items }); });
+        return () => { cancelled = true; };
+    }, [fetchPrescriptions]);
+
+    const handleUploaded = async () => {
+        setDialogOpen(false);
+        setJustUploaded(true);
+        setState({ loading: false, items: await fetchPrescriptions() });
     };
 
     return (
-        <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
-                <h2 className="text-xl sm:text-2xl font-bold text-gray-800">My Prescriptions</h2>
-                <button
-                    onClick={() => setIsUploadModalOpen(true)}
-                    className="btn btn-primary gap-2 w-full sm:w-auto"
-                >
-                    <Upload size={18} /> Upload New
-                </button>
-            </div>
+        <div>
+            <PageHeader
+                title="Prescriptions"
+                description="A pharmacist records which medicines each prescription covers, how many, and until when. Each order uses up part of it."
+                actions={<Button onClick={() => setDialogOpen(true)}><Upload /> Upload prescription</Button>}
+            />
 
-            {/* Prescription List */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-                {loading ? (
-                    <div className="col-span-full flex justify-center py-12">
-                        <Loader2 className="animate-spin text-primary" size={40} />
-                    </div>
-                ) : prescriptions.length > 0 ? (
-                    prescriptions.map(rx => (
-                        <div key={rx.id} className="glass-card p-6 relative group">
-                            <div className="flex justify-between items-start mb-4">
-                                <div className="p-3 bg-blue-50 text-primary rounded-xl">
-                                    <FileText size={24} />
+            {justUploaded && <Alert tone="success" className="mb-5">Uploaded. We’ll notify you as soon as a pharmacist has reviewed it.</Alert>}
+
+            {state.loading ? <PageLoader /> : state.items.length === 0 ? (
+                <EmptyState icon={FileText} title="No prescriptions yet" action={<Button variant="secondary" onClick={() => setDialogOpen(true)}>Upload your first prescription</Button>}>
+                    Upload a clear photo or scan of a prescription from your doctor.
+                </EmptyState>
+            ) : (
+                <ul className="divide-y divide-line rounded-lg border border-line bg-white">
+                    {state.items.map((rx) => {
+                        const files = (rx.image_urls || '').split(',').filter(Boolean);
+                        const displayStatus = prescriptionDisplayStatus(rx);
+                        return (
+                            <li key={rx.id} className="space-y-3 px-5 py-4">
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                        <StatusBadge status={displayStatus} />
+                                        <span className="text-sm text-muted">Uploaded {formatDate(rx.created_at)}</span>
+                                        {rx.status === 'verified' && rx.valid_until && (
+                                            <span className="text-sm text-muted">
+                                                {displayStatus === 'expired' ? 'Expired' : 'Valid until'} {formatDate(`${rx.valid_until}T12:00:00`)}
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="flex flex-wrap gap-2">
+                                        {files.map((url, i) => (
+                                            <a key={url} href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 text-[13px] text-ink-soft hover:bg-subtle">
+                                                Document {i + 1} <ExternalLink className="size-3.5" aria-hidden="true" />
+                                            </a>
+                                        ))}
+                                    </div>
                                 </div>
-                                <span className={`px-2 py-1 rounded-full text-xs font-bold ${rx.status === 'verified' ? 'bg-green-100 text-green-700' :
-                                    rx.status === 'rejected' ? 'bg-red-100 text-red-700' :
-                                        'bg-yellow-100 text-yellow-700'
-                                    }`}>
-                                    {rx.status.charAt(0).toUpperCase() + rx.status.slice(1)}
-                                </span>
-                            </div>
-                            <h3 className="font-bold text-lg mb-1">
-                                {rx.image_urls ? `${rx.image_urls.split(',').length} Document(s)` : 'No Documents'}
-                            </h3>
-                            <p className="text-sm text-gray-500 mb-4 truncate">
-                                {rx.notes || 'No notes provided'}
-                            </p>
-                            <div className="flex items-center gap-2 text-xs text-gray-400">
-                                <Clock size={12} /> {formatDate(rx.created_at)}
-                            </div>
-
-                            {rx.pharmacist_notes && (
-                                <div className="mt-3 p-2 bg-gray-50 rounded-lg border border-gray-100 italic text-[10px] text-gray-500">
-                                    <span className="font-bold not-italic">Pharmacist:</span> {rx.pharmacist_notes}
-                                </div>
-                            )}
-
-                            <div className="absolute top-4 right-12 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {rx.image_urls?.split(',').map((url, i) => (
-                                    <a
-                                        key={i}
-                                        href={url}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="text-primary text-[10px] font-bold bg-blue-50 px-2 py-1 rounded hover:bg-primary hover:text-white"
-                                    >
-                                        Doc {i + 1}
-                                    </a>
-                                ))}
-                            </div>
-                        </div>
-                    ))
-                ) : null}
-
-                {/* Empty State / Prompt */}
-                <div
-                    onClick={() => setIsUploadModalOpen(true)}
-                    className="border-2 border-dashed border-gray-300 rounded-2xl p-6 flex flex-col items-center justify-center text-center cursor-pointer hover:bg-white/40 transition-colors min-h-[200px]"
-                >
-                    <div className="w-12 h-12 bg-gray-100 rounded-full flex items-center justify-center text-gray-400 mb-3">
-                        <Upload size={20} />
-                    </div>
-                    <p className="font-medium text-gray-600">Upload a new prescription</p>
-                    <p className="text-xs text-gray-400">Multiple files supported (PDF, JPG, PNG)</p>
-                </div>
-            </div>
-
-            {/* Upload Modal */}
-            {isUploadModalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/20 backdrop-blur-sm p-4">
-                    <div className="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl relative animate-blob">
-                        <button onClick={closeUpload} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600">
-                            <X size={24} />
-                        </button>
-
-                        {uploadStep === 1 && (
-                            <div className="text-center">
-                                <div className="w-16 h-16 bg-blue-50 text-primary rounded-full flex items-center justify-center mx-auto mb-4">
-                                    <Upload size={32} />
-                                </div>
-                                <h3 className="text-xl font-bold mb-2">Upload Prescription</h3>
-                                <p className="text-gray-500 mb-6 text-sm">Please ensure the doctor’s name and date are clearly visible.</p>
-
-                                <div
-                                    onClick={() => fileInputRef.current?.click()}
-                                    className="border-2 border-dashed border-primary/30 bg-blue-50/50 rounded-xl p-8 mb-6 cursor-pointer hover:bg-blue-50 transition-colors"
-                                >
-                                    <p className="text-primary font-medium">Click to browse files</p>
-                                    <p className="text-xs text-gray-400 mt-1">You can select multiple files</p>
-                                </div>
-                                <input
-                                    type="file"
-                                    ref={fileInputRef}
-                                    onChange={handleFileChange}
-                                    multiple
-                                    accept="image/*,.pdf"
-                                    className="hidden"
-                                />
-
-                                <button onClick={() => setIsUploadModalOpen(false)} className="text-gray-400 text-sm font-bold hover:text-gray-600">
-                                    Cancel
-                                </button>
-                            </div>
-                        )}
-
-                        {uploadStep === 2 && (
-                            <div className="space-y-6">
-                                <div className="text-center">
-                                    <h3 className="text-xl font-bold mb-1">Confirm Upload</h3>
-                                    <p className="text-sm text-gray-500">{selectedFiles.length} file(s) selected</p>
-                                </div>
-
-                                <div className="max-h-32 overflow-y-auto space-y-2 py-2">
-                                    {selectedFiles.map((file, idx) => (
-                                        <div key={idx} className="flex items-center gap-2 p-3 bg-gray-50 rounded-xl text-xs font-medium text-gray-600">
-                                            <FileText size={16} className="text-primary" />
-                                            {file.name}
-                                        </div>
-                                    ))}
-                                </div>
-
-                                <div className="space-y-2">
-                                    <label className="text-xs font-bold text-gray-400 uppercase tracking-widest ml-1">Notes (Optional)</label>
-                                    <textarea
-                                        value={notes}
-                                        onChange={(e) => setNotes(e.target.value)}
-                                        className="w-full bg-gray-50/50 border border-gray-100 rounded-2xl px-4 py-3 outline-none focus:ring-4 focus:ring-primary/10 transition-all text-sm h-24"
-                                        placeholder="Add any specific instructions for the pharmacist..."
-                                    />
-                                </div>
-
-                                <button
-                                    onClick={handleUpload}
-                                    disabled={uploading}
-                                    className="btn btn-primary w-full gap-2 h-14 text-lg"
-                                >
-                                    {uploading ? (
-                                        <Loader2 className="animate-spin" />
-                                    ) : (
-                                        <>Upload Now</>
-                                    )}
-                                </button>
-                            </div>
-                        )}
-
-                        {uploadStep === 3 && (
-                            <div className="text-center">
-                                <div className="w-16 h-16 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-4">
-                                    <CheckCircle size={32} />
-                                </div>
-                                <h3 className="text-xl font-bold mb-2">Upload Successful!</h3>
-                                <p className="text-gray-500 mb-6 text-sm">Your prescription has been submitted for pharmacist review. You will be notified shortly.</p>
-                                <button onClick={closeUpload} className="btn btn-primary w-full">
-                                    Done
-                                </button>
-                            </div>
-                        )}
-                    </div>
-                </div>
+                                {rx.status === 'verified' && (rx.items || []).length > 0 && (
+                                    <div className="rounded-md border border-line">
+                                        <p className="border-b border-line px-3 py-2 text-[13px] text-muted">
+                                            Covers{rx.prescriber_name ? ` · prescribed by ${rx.prescriber_name}` : ''}
+                                        </p>
+                                        <ul className="divide-y divide-line text-sm">
+                                            {rx.items.map((item) => {
+                                                const left = Math.max(0, item.quantity_approved - item.quantity_dispensed);
+                                                return (
+                                                    <li key={item.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                                                        <span>{item.product?.name}{item.product?.strength ? ` · ${item.product.strength}` : ''}</span>
+                                                        <span className="tabular text-muted">{left} of {item.quantity_approved} left</span>
+                                                    </li>
+                                                );
+                                            })}
+                                        </ul>
+                                    </div>
+                                )}
+                                {displayStatus === 'expired' && (
+                                    <p className="text-sm text-muted">This prescription has expired. Upload a current one to buy these medicines again.</p>
+                                )}
+                                {rx.notes && <p className="text-sm text-ink-soft"><span className="text-muted">Your note:</span> {rx.notes}</p>}
+                                {rx.pharmacist_notes && (
+                                    <p className={`rounded-md px-3 py-2 text-sm ${rx.status === 'rejected' ? 'bg-red-50 text-red-900' : 'bg-surface text-ink-soft'}`}>
+                                        <span className="font-medium">Pharmacist:</span> {rx.pharmacist_notes}
+                                    </p>
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
             )}
+
+            <UploadDialog open={dialogOpen} onClose={() => setDialogOpen(false)} onUploaded={handleUploaded} />
         </div>
     );
 };
